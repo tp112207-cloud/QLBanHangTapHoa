@@ -1,0 +1,377 @@
+@page "/cauhinh"
+@attribute [Authorize(Roles = "ChuCuaHang")]
+@inject HeThongBUS HeThongBus
+@inject ChatAssistantBUS ChatBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Cấu hình & Sao lưu — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="crud-split" style="grid-template-columns:1.15fr 0.85fr;align-items:start;">
+    <section class="bento-card" style="padding:18px;">
+        <div class="card-head" style="padding:0 0 12px 0;border-bottom:1px solid var(--border-subtle);margin-bottom:14px;">
+            <h3 class="card-title text-emerald">Cấu hình cửa hàng, VietQR &amp; Trợ lý AI</h3>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="form-grid-2">
+                <div>
+                    <label class="field-label">Tên cửa hàng (in trên hóa đơn) (*)</label>
+                    <input class="input" @bind="_tenCuaHang" />
+                </div>
+                <div>
+                    <label class="field-label">Khổ giấy in mặc định</label>
+                    <select class="select" @bind="_khoGiay">
+                        <option value="K80">K80 (80mm tiêu chuẩn)</option>
+                        <option value="K58">K58 (58mm nhỏ gọn)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div>
+                <label class="field-label">Địa chỉ cửa hàng</label>
+                <input class="input" @bind="_diaChi" />
+            </div>
+
+            <div class="form-grid-2">
+                <div>
+                    <label class="field-label">Hạn cảnh báo nợ quá hạn (ngày) (*)</label>
+                    <input type="number" class="input num" min="1" max="3650" @bind="_hanNoNgay" />
+                </div>
+                <div>
+                    <label class="field-label">Mã ngân hàng VietQR (VD: VCB, MB, TCB)</label>
+                    <input class="input" placeholder="MB, VCB, BIDV, ACB..." @bind="_nganHangMa" />
+                </div>
+            </div>
+
+            <div class="form-grid-2">
+                <div>
+                    <label class="field-label">Số tài khoản nhận chuyển khoản</label>
+                    <input class="input num" placeholder="VD: 0123456789" @bind="_soTaiKhoan" />
+                </div>
+                <div>
+                    <label class="field-label">Tên chủ tài khoản (không dấu)</label>
+                    <input class="input" placeholder="VD: TRAN THANH TRUC" @bind="_chuTaiKhoan" />
+                </div>
+            </div>
+
+            <div style="padding:12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:10px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                    <span style="font-size:12.5px;font-weight:700;">Trợ lý Gemini AI (tùy chọn)</span>
+                    @if (_aiSource != "None")
+                    {
+                        <span class="chip emerald" style="display:inline-flex;align-items:center;gap:5px;font-size:11px;">
+                            <span style="width:7px;height:7px;border-radius:50%;background:var(--emerald);display:inline-block;"></span>
+                            AI Trực tuyến • @_aiSource
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="chip muted" style="font-size:11px;">Nội bộ Offline</span>
+                    }
+                </div>
+
+                @if (_aiSource == "Server/Environment")
+                {
+                    <div style="padding:9px 11px;border-radius:8px;background:var(--emerald-soft);border:1px solid var(--emerald-border);font-size:12px;color:var(--emerald);line-height:1.45;">
+                        Đã kết nối sẵn API Key từ cấu hình hệ thống (User Secrets / Biến môi trường). Chỉ nhập vào ô dưới nếu muốn dùng key riêng khác.
+                    </div>
+                }
+                else if (_aiSource == "Database")
+                {
+                    <div style="padding:9px 11px;border-radius:8px;background:var(--emerald-soft);border:1px solid var(--emerald-border);font-size:12px;color:var(--emerald);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                        <span>Đang dùng API Key riêng lưu trong CSDL (giá trị gốc đã được ẩn để bảo mật).</span>
+                        <button type="button" class="btn btn-xs btn-secondary" @onclick="ClearDbAiKey">Xóa key riêng trong CSDL</button>
+                    </div>
+                }
+                else
+                {
+                    <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">
+                        Chưa cấu hình API Key. Bạn có thể thiết lập qua <code>.NET User Secrets</code> / biến môi trường (<code>AiSettings__ApiKey</code> hoặc <code>GEMINI_API_KEY</code>), hoặc nhập key riêng bên dưới.
+                    </div>
+                }
+
+                <div class="form-grid-2">
+                    <div>
+                        <label class="field-label">Gemini API Key mới (tùy chọn)</label>
+                        <div style="display:flex;gap:6px;">
+                            <input type="@(_showKey ? "text" : "password")" class="input" placeholder="Để trống nếu dùng key hệ thống" @bind="_aiApiKey" @bind:event="oninput" autocomplete="new-password" />
+                            <button type="button" class="btn btn-secondary btn-icon" title="Hiện/Ẩn ô nhập" @onclick="() => _showKey = !_showKey">
+                                <LucideIcon Name="@(_showKey ? "eye-off" : "eye")" Size="16" />
+                            </button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="field-label">Gemini Model (AiModel)</label>
+                        <input class="input" list="gemini-models-list" placeholder="@_resolvedAiModel" @bind="_aiModel" @bind:event="oninput" />
+                        <datalist id="gemini-models-list">
+                            @foreach (var m in ChatBus.LayDanhSachModelGoiY())
+                            {
+                                <option value="@m"></option>
+                            }
+                        </datalist>
+                    </div>
+                </div>
+
+                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <span style="font-size:11px;color:var(--text-muted);margin-right:2px;">Gợi ý model:</span>
+                    @foreach (var m in ChatBus.LayDanhSachModelGoiY())
+                    {
+                        string modelName = m;
+                        bool active = string.Equals((_aiModel ?? "").Trim(), modelName, StringComparison.OrdinalIgnoreCase);
+                        <button type="button" class="btn btn-xs @(active ? "btn-primary" : "btn-secondary")" style="height:22px;padding:0 8px;font-size:10.8px;" @onclick="() => _aiModel = modelName">
+                            @modelName
+                        </button>
+                    }
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div style="font-size:11px;color:var(--text-muted);">
+                        Model hiệu lực: <code>@_resolvedAiModel</code> • Gửi key qua header <code>x-goog-api-key</code>.
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-emerald" disabled="@_testingAi" @onclick="TestAiConnection">
+                        <LucideIcon Name="sparkles" Size="14" /> @(_testingAi ? "Đang kiểm tra..." : "Kiểm tra kết nối AI")
+                    </button>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_aiTestMessage))
+                {
+                    <div style="padding:9px 11px;border-radius:8px;font-size:12px;white-space:pre-line;word-break:break-word;line-height:1.45;border:1px solid @(_aiTestOk ? "var(--emerald-border)" : "var(--rose-border)");background:@(_aiTestOk ? "var(--emerald-soft)" : "var(--rose-soft)");color:@(_aiTestOk ? "var(--emerald)" : "var(--rose)");">
+                        @_aiTestMessage
+                    </div>
+                }
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+                <button type="button" class="btn btn-primary" @onclick="SaveConfig">
+                    <LucideIcon Name="settings" Size="15" /> Lưu cấu hình hệ thống
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <aside class="bento-card" style="padding:18px;">
+        <div class="card-head" style="padding:0 0 12px 0;border-bottom:1px solid var(--border-subtle);margin-bottom:14px;">
+            <h3 class="card-title text-emerald">Sao lưu &amp; Phục hồi CSDL (.bak)</h3>
+            <span class="chip sky">SQL Server</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px;">
+            <div style="padding:12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);font-size:12.5px;color:var(--text-secondary);">
+                Thư mục mặc định trên máy chủ SQL:<br />
+                <code style="color:var(--emerald);word-break:break-all;">@_defaultBackupFolder</code>
+            </div>
+
+            <div>
+                <label class="field-label">Đường dẫn tệp sao lưu (.bak)</label>
+                <input class="input num" @bind="_backupPath" placeholder="C:\...\QLBanHangTapHoa_backup.bak" />
+            </div>
+
+            <button type="button" class="btn btn-primary" style="width:100%;" disabled="@_busy" @onclick="DoBackup">
+                <LucideIcon Name="database" Size="15" /> @(_busy ? "Đang xử lý..." : "Sao lưu dữ liệu ngay")
+            </button>
+
+            <hr style="border:none;border-top:1px solid var(--border-subtle);margin:2px 0;" />
+
+            <div>
+                <label class="field-label">Đường dẫn tệp phục hồi (.bak)</label>
+                <input class="input num" @bind="_restorePath" placeholder="Nhập đường dẫn file .bak cần khôi phục..." />
+            </div>
+
+            <div style="padding:10px 12px;border-radius:9px;background:var(--rose-soft);border:1px solid var(--rose-border);font-size:12px;color:var(--rose);">
+                Cảnh báo: Phục hồi CSDL sẽ ghi đè toàn bộ dữ liệu hiện tại bằng bản sao lưu được chọn.
+            </div>
+
+            <button type="button" class="btn btn-danger" style="width:100%;" disabled="@_busy" @onclick="() => _confirmRestore = true">
+                <LucideIcon Name="upload" Size="15" /> Phục hồi CSDL từ file .bak
+            </button>
+        </div>
+    </aside>
+</div>
+
+@if (_confirmRestore)
+{
+    <div class="modal-backdrop" @onclick="() => _confirmRestore = false">
+        <div class="modal-panel" style="max-width:420px;" @onclick:stopPropagation="true">
+            <h3 class="card-title text-rose" style="margin-top:0;">Xác nhận phục hồi CSDL?</h3>
+            <p style="font-size:13px;color:var(--text-secondary);">
+                Bạn có chắc chắn muốn phục hồi database <strong>QLBanHangTapHoa</strong> từ tệp:<br />
+                <code style="word-break:break-all;">@_restorePath</code>
+            </p>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+                <button type="button" class="btn btn-secondary" @onclick="() => _confirmRestore = false">Hủy</button>
+                <button type="button" class="btn btn-danger" @onclick="DoRestore">Xác nhận phục hồi</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _tenCuaHang = "Tạp Hóa Thanh Trúc";
+    private string _diaChi = "";
+    private string _khoGiay = "K80";
+    private int _hanNoNgay = 30;
+    private string _nganHangMa = "";
+    private string _soTaiKhoan = "";
+    private string _chuTaiKhoan = "";
+    private string _aiApiKey = "";
+    private string _aiModel = "";
+    private string _aiSource = "None";
+    private string _resolvedAiModel = "gemini-4-hydrogen";
+    private bool _showKey;
+    private bool _testingAi;
+    private bool _aiTestOk;
+    private string _aiTestMessage = "";
+
+    private string _defaultBackupFolder = "";
+    private string _backupPath = "";
+    private string _restorePath = "";
+    private bool _busy;
+    private bool _confirmRestore;
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Cấu hình hệ thống & Sao lưu CSDL");
+        LoadConfig();
+    }
+
+    private void LoadConfig()
+    {
+        try
+        {
+            var list = HeThongBus.LayTatCaCauHinh();
+            var map = list.ToDictionary(x => x.KhoaCauHinh, x => x.GiaTri ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+
+            _tenCuaHang = map.GetValueOrDefault("TenCuaHang", "Tạp Hóa Thanh Trúc");
+            _diaChi = map.GetValueOrDefault("DiaChiCuaHang", "");
+            _khoGiay = map.GetValueOrDefault("KhoGiayMacDinh", "K80");
+            if (!int.TryParse(map.GetValueOrDefault("HanNoQuaHanNgay", "30"), out _hanNoNgay) || _hanNoNgay <= 0)
+                _hanNoNgay = 30;
+            _nganHangMa = map.GetValueOrDefault("NganHangMa", "");
+            _soTaiKhoan = map.GetValueOrDefault("SoTaiKhoan", "");
+            _chuTaiKhoan = map.GetValueOrDefault("ChuTaiKhoan", "");
+            _aiApiKey = "";
+            _aiModel = map.GetValueOrDefault("AiModel", "");
+            RefreshAiStatus();
+
+            _defaultBackupFolder = HeThongBus.LayThuMucBackupMacDinh();
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
+            _backupPath = System.IO.Path.Combine(_defaultBackupFolder, $"QLBanHangTapHoa_{stamp}.bak");
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private void RefreshAiStatus()
+    {
+        try
+        {
+            _aiSource = ChatBus.LayNguonCauHinhAi();
+            _resolvedAiModel = ChatBus.LayModelAiHienTai();
+        }
+        catch
+        {
+            _aiSource = "None";
+            _resolvedAiModel = "gemini-4-hydrogen";
+        }
+    }
+
+    private void SaveConfig()
+    {
+        try
+        {
+            HeThongBus.LuuCauHinh(_tenCuaHang, _diaChi, _khoGiay, _hanNoNgay, _nganHangMa, _soTaiKhoan, _chuTaiKhoan, _aiApiKey, _aiModel, false);
+            _aiApiKey = "";
+            _showKey = false;
+            _aiTestMessage = "";
+            RefreshAiStatus();
+            UiState.Notify();
+            Toasts.Success("Đã lưu cấu hình hệ thống thành công.");
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private void ClearDbAiKey()
+    {
+        try
+        {
+            HeThongBus.LuuCauHinh(_tenCuaHang, _diaChi, _khoGiay, _hanNoNgay, _nganHangMa, _soTaiKhoan, _chuTaiKhoan, string.Empty, _aiModel, true);
+            _aiApiKey = "";
+            _aiTestMessage = "";
+            RefreshAiStatus();
+            UiState.Notify();
+            Toasts.Success("Đã xóa API Key riêng trong CSDL.");
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task TestAiConnection()
+    {
+        _testingAi = true;
+        _aiTestMessage = "";
+        try
+        {
+            var result = await ChatBus.TestAiConnectionAsync(_aiApiKey, _aiModel);
+            _aiTestOk = result.ThanhCong;
+            _aiTestMessage = result.ThongBao;
+            if (result.ThanhCong) Toasts.Success(result.ThongBao);
+            else Toasts.Warning(result.ThongBao);
+        }
+        catch (Exception ex)
+        {
+            _aiTestOk = false;
+            _aiTestMessage = ex.Message;
+            Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            _testingAi = false;
+        }
+    }
+
+    private async Task DoBackup()
+    {
+        _busy = true;
+        try
+        {
+            await Task.Run(() => HeThongBus.SaoLuuCSDL(_backupPath));
+            Toasts.Success($"Sao lưu thành công: {_backupPath}");
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DoRestore()
+    {
+        _confirmRestore = false;
+        _busy = true;
+        try
+        {
+            await Task.Run(() => HeThongBus.PhucHoiCSDL(_restorePath));
+            Toasts.Success("Đã phục hồi CSDL thành công.");
+            LoadConfig();
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

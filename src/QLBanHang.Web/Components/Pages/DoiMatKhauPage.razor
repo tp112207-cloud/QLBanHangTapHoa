@@ -1,0 +1,33 @@
+@page "/doi-mat-khau"
+@attribute [Authorize]
+@inject NguoiDungBUS NguoiDungBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Đổi mật khẩu — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="bento-card" style="max-width:440px;padding:24px;">
+    <h2 class="card-title" style="margin-bottom:14px;">Đổi mật khẩu cá nhân</h2>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+        <div><label class="field-label">Mật khẩu hiện tại</label><input type="password" class="input" @bind="_oldPass" /></div>
+        <div><label class="field-label">Mật khẩu mới</label><input type="password" class="input" @bind="_newPass" /></div>
+        <div><label class="field-label">Xác nhận mật khẩu mới</label><input type="password" class="input" @bind="_confirmPass" /></div>
+        <button type="button" class="btn btn-primary" @onclick="Save">Lưu mật khẩu mới</button>
+    </div>
+</div>
+
+@code {
+    private string _oldPass = "", _newPass = "", _confirmPass = "";
+    protected override void OnInitialized() => UiState.SetPageTitle("Đổi mật khẩu cá nhân");
+
+    private void Save()
+    {
+        try
+        {
+            NguoiDungBus.DoiMatKhauCaNhan(_oldPass, _newPass, _confirmPass);
+            _oldPass = _newPass = _confirmPass = "";
+            Toasts.Success("Đổi mật khẩu thành công.");
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}

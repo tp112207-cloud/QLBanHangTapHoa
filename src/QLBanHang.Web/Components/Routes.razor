@@ -1,0 +1,42 @@
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(Program).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated == true)
+                    {
+                        <div class="access-denied-wrap">
+                            <div class="bento-card access-denied-card">
+                                <div class="icon-badge rose"><LucideIcon Name="shield-check" Size="26" /></div>
+                                <h2>Không có quyền truy cập</h2>
+                                <p>Trang này chỉ dành cho <strong>Chủ cửa hàng</strong> theo quy định phân quyền.</p>
+                                <a href="/" class="btn btn-primary">Quay về Tổng quan</a>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <RedirectToLogin />
+                    }
+                </NotAuthorized>
+                <Authorizing>
+                    <div class="loading-center">Đang xác thực phiên đăng nhập...</div>
+                </Authorizing>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+        <NotFound>
+            <PageTitle>Không tìm thấy trang</PageTitle>
+            <LayoutView Layout="@typeof(MainLayout)">
+                <div class="access-denied-wrap">
+                    <div class="bento-card access-denied-card">
+                        <div class="icon-badge amber"><LucideIcon Name="alert-triangle" Size="26" /></div>
+                        <h2>Không tìm thấy trang</h2>
+                        <p>Đường dẫn bạn truy cập không tồn tại.</p>
+                        <a href="/" class="btn btn-primary">Về trang chủ</a>
+                    </div>
+                </div>
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>

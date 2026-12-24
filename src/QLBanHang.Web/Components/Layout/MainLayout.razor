@@ -1,0 +1,216 @@
+@inherits LayoutComponentBase
+@inject AuthenticationStateProvider AuthStateProvider
+@inject BlazorUserSession BlazorSession
+@inject HeThongBUS HeThongBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (_ready)
+{
+    <div class="app-shell">
+        <aside class="sidebar no-print">
+            <div class="brand-box">
+                <div class="brand-logo"><LucideIcon Name="store" Size="20" /></div>
+                <div style="min-width:0;">
+                    <div class="brand-title">@UiState.ShopName.ToUpper()</div>
+                    <div class="brand-sub">Modern POS .NET 8</div>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <div class="nav-section">Tổng quan</div>
+                <NavLink href="" Match="NavLinkMatch.All" class="nav-link"><LucideIcon Name="layout-dashboard" Size="17" /> <span>Tổng quan</span></NavLink>
+
+                <div class="nav-section">Bán hàng &amp; Kho</div>
+                <NavLink href="pos" class="nav-link"><LucideIcon Name="shopping-cart" Size="17" /> <span>Bán hàng POS</span></NavLink>
+                <NavLink href="hoadon" class="nav-link"><LucideIcon Name="receipt" Size="17" /> <span>Tra cứu hóa đơn</span></NavLink>
+                <NavLink href="nhaphang" class="nav-link"><LucideIcon Name="package-plus" Size="17" /> <span>Nhập hàng kho</span></NavLink>
+                <NavLink href="lichsunhap" class="nav-link"><LucideIcon Name="history" Size="17" /> <span>Lịch sử nhập</span></NavLink>
+
+                <div class="nav-section">Danh mục</div>
+                <NavLink href="hanghoa" class="nav-link"><LucideIcon Name="package" Size="17" /> <span>Hàng hóa</span></NavLink>
+                <NavLink href="danhmuc" class="nav-link"><LucideIcon Name="tags" Size="17" /> <span>Loại hàng &amp; ĐVT</span></NavLink>
+                <NavLink href="khachhang" class="nav-link"><LucideIcon Name="users" Size="17" /> <span>Khách hàng</span></NavLink>
+                <NavLink href="nhacungcap" class="nav-link"><LucideIcon Name="truck" Size="17" /> <span>Nhà cung cấp</span></NavLink>
+
+                @if (BlazorSession.IsChuCuaHang)
+                {
+                    <div class="nav-section">Tài chính &amp; Báo cáo</div>
+                    <NavLink href="congno" class="nav-link"><LucideIcon Name="wallet" Size="17" /> <span>Công nợ</span></NavLink>
+                    <NavLink href="thuchi" class="nav-link"><LucideIcon Name="arrow-left-right" Size="17" /> <span>Sổ quỹ Thu / Chi</span></NavLink>
+                    <NavLink href="thongke" class="nav-link"><LucideIcon Name="bar-chart-3" Size="17" /> <span>Thống kê báo cáo</span></NavLink>
+
+                    <div class="nav-section">Hệ thống</div>
+                    <NavLink href="nguoidung" class="nav-link"><LucideIcon Name="shield-check" Size="17" /> <span>Người dùng</span></NavLink>
+                    <NavLink href="lichsudangnhap" class="nav-link"><LucideIcon Name="key-round" Size="17" /> <span>Lịch sử đăng nhập</span></NavLink>
+                    <NavLink href="cauhinh" class="nav-link"><LucideIcon Name="settings" Size="17" /> <span>Cấu hình &amp; Sao lưu</span></NavLink>
+                }
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="user-row">
+                    <div class="user-avatar">@UserInitial</div>
+                    <div style="min-width:0;">
+                        <div class="user-name">@BlazorSession.HoTen</div>
+                        <div class="user-role">@BlazorSession.VaiTroHienThi</div>
+                    </div>
+                </div>
+                <div class="footer-actions">
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="OpenChangePassword">Đổi MK</button>
+                    <a href="/account/logout" class="btn btn-sm btn-danger"><LucideIcon Name="log-out" Size="14" /> Thoát</a>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-area">
+            <header class="topbar no-print">
+                <h1 class="topbar-title">@UiState.PageTitle</h1>
+                <div class="topbar-right">
+                    <span class="topbar-clock">@_clock</span>
+                    <button type="button" class="btn btn-secondary btn-icon" title="Bật/Tắt âm thanh POS" @onclick="ToggleSound">
+                        <LucideIcon Name="@(UiState.SoundEnabled ? "volume-2" : "volume-x")" Size="17" />
+                    </button>
+                    <button type="button" class="btn btn-secondary" title="Đổi giao diện Sáng / Obsidian Dark" @onclick="ToggleTheme">
+                        <LucideIcon Name="@(UiState.IsDarkMode ? "sun" : "moon")" Size="16" />
+                        <span>@(UiState.IsDarkMode ? "Sáng" : "Tối")</span>
+                    </button>
+                    <button type="button" class="btn btn-outline-emerald" @onclick="() => UiState.ToggleChat()">
+                        <LucideIcon Name="bot" Size="16" />
+                        <span>Trợ lý AI</span>
+                    </button>
+                    <a href="pos" class="btn btn-primary">
+                        <LucideIcon Name="shopping-cart" Size="16" />
+                        <span>Bán hàng POS (F2)</span>
+                    </a>
+                </div>
+            </header>
+
+            <main class="page-content @(IsPosRoute ? "pos-mode" : "")">
+                @Body
+            </main>
+        </div>
+    </div>
+
+    <DoiMatKhauModal />
+    <ChatAssistantWidget />
+    <ToastHost />
+}
+else
+{
+    <div class="loading-center">Đang khởi tạo không gian làm việc...</div>
+}
+
+@code {
+    private bool _ready;
+    private string _clock = DateTime.Now.ToString("dd/MM/yyyy  HH:mm:ss");
+    private System.Timers.Timer _clockTimer;
+
+    private string UserInitial => string.IsNullOrWhiteSpace(BlazorSession.HoTen)
+        ? "U"
+        : BlazorSession.HoTen.Trim().Substring(0, 1).ToUpper();
+
+    private bool IsPosRoute
+    {
+        get
+        {
+            string rel = Nav.ToBaseRelativePath(Nav.Uri).Trim('/').ToLowerInvariant();
+            return rel == "pos" || rel.StartsWith("pos?");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        BlazorSession.HydrateFromPrincipal(authState.User);
+
+        if (BlazorSession.IsAuthenticated)
+        {
+            try
+            {
+                var cfg = HeThongBus.LayCauHinhInHoaDon();
+                UiState.SetShopName(cfg.GetValueOrDefault("TenCuaHang", "Tạp Hóa Thanh Trúc"));
+                UiState.SetTheme(string.Equals(cfg.GetValueOrDefault("GiaoDienCheDo", "Light"), "Dark", StringComparison.OrdinalIgnoreCase));
+                UiState.SetSound(cfg.GetValueOrDefault("AmThanhBatTat", "1") != "0");
+            }
+            catch { }
+        }
+
+        UiState.OnChange += HandleUiChange;
+        Nav.LocationChanged += HandleLocationChanged;
+
+        _clockTimer = new System.Timers.Timer(1000);
+        _clockTimer.Elapsed += (_, __) =>
+        {
+            _clock = DateTime.Now.ToString("dd/MM/yyyy  HH:mm:ss");
+            InvokeAsync(StateHasChanged);
+        };
+        _clockTimer.Start();
+
+        _ready = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await SyncBrowserThemeAndSound();
+        }
+    }
+
+    private async Task SyncBrowserThemeAndSound()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("QLBH.setTheme", UiState.IsDarkMode ? "dark" : "light");
+            await JS.InvokeVoidAsync("QLBH.setSoundEnabled", UiState.SoundEnabled);
+        }
+        catch { }
+    }
+
+    private async Task ToggleTheme()
+    {
+        bool next = !UiState.IsDarkMode;
+        UiState.SetTheme(next);
+        await SyncBrowserThemeAndSound();
+        SavePrefsQuietly();
+        Toasts.Info(next ? "Đã chuyển sang Obsidian Dark Mode." : "Đã chuyển sang Clean Light Mode.");
+    }
+
+    private async Task ToggleSound()
+    {
+        bool next = !UiState.SoundEnabled;
+        UiState.SetSound(next);
+        await SyncBrowserThemeAndSound();
+        if (next)
+        {
+            try { await JS.InvokeVoidAsync("QLBH.playBeep"); } catch { }
+        }
+        SavePrefsQuietly();
+        Toasts.Info(next ? "Đã bật âm thanh POS." : "Đã tắt âm thanh POS.");
+    }
+
+    private void SavePrefsQuietly()
+    {
+        try { HeThongBus.LuuTuyChonGiaoDien(UiState.IsDarkMode ? "Dark" : "Light", UiState.SoundEnabled); } catch { }
+    }
+
+    private void OpenChangePassword()
+    {
+        UiState.ChangePasswordOpen = true;
+        UiState.Notify();
+    }
+
+    private void HandleUiChange() => InvokeAsync(StateHasChanged);
+    private void HandleLocationChanged(object sender, LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UiState.OnChange -= HandleUiChange;
+        Nav.LocationChanged -= HandleLocationChanged;
+        _clockTimer?.Stop();
+        _clockTimer?.Dispose();
+    }
+}

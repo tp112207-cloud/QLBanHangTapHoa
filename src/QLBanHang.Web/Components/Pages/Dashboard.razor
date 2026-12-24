@@ -1,0 +1,294 @@
+@page "/"
+@attribute [Authorize]
+@inject ThongKeBUS ThongKeBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Tổng quan — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+    <div style="font-size:13px;color:var(--text-secondary);">
+        Xin chào <strong style="color:var(--text-primary);">@UserSession.HoTen</strong> — dữ liệu cập nhật trực tiếp từ SQL Server
+    </div>
+    <button type="button" class="btn btn-sm btn-secondary" @onclick="RefreshManual">
+        <LucideIcon Name="refresh-cw" Size="14" /> Làm mới số liệu
+    </button>
+</div>
+
+<!-- 4 Interactive Spotlight KPI Cards -->
+<div class="kpi-grid">
+    <div class="bento-card spotlight-card kpi-card" @onclick='() => Nav.NavigateTo("hoadon")'>
+        <div class="kpi-top">
+            <span class="kpi-label">Doanh thu hôm nay</span>
+            <div class="icon-badge emerald"><LucideIcon Name="dollar-sign" Size="17" /></div>
+        </div>
+        <div id="kpi-rev" class="kpi-val">@_kpi.DoanhThuHomNay.ToString("#,##0") ₫</div>
+        <div class="kpi-bottom">
+            <span class="chip emerald">Hóa đơn hiệu lực</span>
+            <svg width="58" height="22" viewBox="0 0 58 22" fill="none"><path d="M2 18 L14 14 L26 16 L38 7 L56 4" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </div>
+    </div>
+
+    <div class="bento-card spotlight-card kpi-card" @onclick='() => Nav.NavigateTo("hoadon")'>
+        <div class="kpi-top">
+            <span class="kpi-label">Số hóa đơn hôm nay</span>
+            <div class="icon-badge emerald"><LucideIcon Name="receipt" Size="17" /></div>
+        </div>
+        <div id="kpi-inv" class="kpi-val">@_kpi.SoHoaDonHomNay.ToString("#,##0")</div>
+        <div class="kpi-bottom">
+            <span class="chip muted">Bấm để tra cứu</span>
+            <svg width="58" height="22" viewBox="0 0 58 22" fill="none"><path d="M2 19 L16 12 L28 15 L42 6 L56 9" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </div>
+    </div>
+
+    <div class="bento-card spotlight-card kpi-card amber" @onclick='() => Nav.NavigateTo("hanghoa")'>
+        <div class="kpi-top">
+            <span class="kpi-label">Mặt hàng tồn thấp</span>
+            <div class="icon-badge amber"><LucideIcon Name="alert-triangle" Size="17" /></div>
+        </div>
+        <div id="kpi-low" class="kpi-val">@_kpi.SoHangTonThap.ToString("#,##0")</div>
+        <div class="kpi-bottom">
+            <span class="chip @(_kpi.SoHangTonThap > 0 ? "amber" : "emerald")">@(_kpi.SoHangTonThap > 0 ? "Cần nhập thêm" : "Kho ổn định")</span>
+            <span style="font-size:11px;color:var(--text-muted);">Tồn &le; tối thiểu</span>
+        </div>
+    </div>
+
+    <div class="bento-card spotlight-card kpi-card rose" @onclick="ClickOverdueCard">
+        <div class="kpi-top">
+            <span class="kpi-label">Khách nợ quá hạn</span>
+            <div class="icon-badge rose"><LucideIcon Name="wallet" Size="17" /></div>
+        </div>
+        <div id="kpi-debt" class="kpi-val">@_kpi.SoKhachNoQuaHan.ToString("#,##0")</div>
+        <div class="kpi-bottom">
+            <span class="chip @(_kpi.SoKhachNoQuaHan > 0 ? "rose" : "emerald")">@(_kpi.SoKhachNoQuaHan > 0 ? "Vượt hạn nợ" : "Không có quá hạn")</span>
+            <span style="font-size:11px;color:var(--text-muted);">Công nợ KH</span>
+        </div>
+    </div>
+</div>
+
+<!-- Middle Bento Row: 7-Day Revenue Line Chart + Top Selling / Quick Actions -->
+<div class="bento-mid-grid">
+    <div class="bento-card">
+        <div class="card-head">
+            <h3 class="card-title">Biểu đồ doanh thu 7 ngày gần nhất</h3>
+            <span class="chip emerald">Live SQL</span>
+        </div>
+        <div class="chart-box">
+            <canvas id="dash-rev-chart"></canvas>
+        </div>
+    </div>
+
+    <div class="bento-card">
+        <div class="card-head">
+            <h3 class="card-title">@(UserSession.IsChuCuaHang ? "Sản phẩm bán chạy (30 ngày)" : "Thao tác bán hàng nhanh")</h3>
+        </div>
+        @if (UserSession.IsChuCuaHang)
+        {
+            @if (_topItems.Count == 0)
+            {
+                <div class="empty-state">
+                    <div class="icon-badge emerald"><LucideIcon Name="bar-chart-3" Size="20" /></div>
+                    <strong>Chưa có dữ liệu bán chạy</strong>
+                    <span style="font-size:12px;">Hãy tạo hóa đơn tại POS để xem bảng xếp hạng.</span>
+                </div>
+            }
+            else
+            {
+                int maxQty = Math.Max(1, _topItems.Max(x => x.TongSoLuongBan));
+                <div class="top-list">
+                    @foreach (var item in _topItems)
+                    {
+                        int pct = Math.Max(8, (int)Math.Round(item.TongSoLuongBan * 100.0 / maxQty));
+                        <div>
+                            <div style="display:flex;justify-content:space-between;font-size:12.4px;">
+                                <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:72%;">@item.TenHang</span>
+                                <span class="num text-muted" style="font-weight:600;">@item.TongSoLuongBan @item.TenDVT</span>
+                            </div>
+                            <div class="top-bar-track"><div class="top-bar-fill" style="width:@(pct)%;"></div></div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <div style="padding:12px 16px;display:flex;flex-direction:column;gap:8px;">
+                <a href="pos" class="btn btn-primary" style="justify-content:flex-start;"><LucideIcon Name="shopping-cart" Size="16" /> Mở quầy bán hàng POS (F2)</a>
+                <a href="nhaphang" class="btn btn-secondary" style="justify-content:flex-start;"><LucideIcon Name="package-plus" Size="16" /> Tạo phiếu nhập hàng kho</a>
+                <a href="hoadon" class="btn btn-secondary" style="justify-content:flex-start;"><LucideIcon Name="receipt" Size="16" /> Tra cứu &amp; in lại hóa đơn</a>
+                <button type="button" class="btn btn-outline-emerald" style="justify-content:flex-start;" @onclick="() => UiState.ToggleChat(true)">
+                    <LucideIcon Name="bot" Size="16" /> Hỏi nhanh Trợ lý AI
+                </button>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Bottom Warning Tables -->
+<div class="bento-bottom-grid">
+    <div class="bento-card">
+        <div class="card-head">
+            <h3 class="card-title text-amber">Cảnh báo hàng sắp hết (Tồn &le; Tối thiểu)</h3>
+            <span class="chip amber">@_kpi.HangTonThap.Count mặt hàng</span>
+        </div>
+        @if (_kpi.HangTonThap.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="icon-badge emerald"><LucideIcon Name="check-circle-2" Size="22" /></div>
+                <strong>Kho hàng ổn định</strong>
+                <span style="font-size:12px;">Chưa có mặt hàng nào dưới mức tồn tối thiểu.</span>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap" style="max-height:220px;">
+                <table class="data-table">
+                    <thead><tr><th>Mã</th><th>Tên hàng hóa</th><th class="text-center">ĐVT</th><th class="text-right">Tồn kho</th><th class="text-right">Tối thiểu</th></tr></thead>
+                    <tbody>
+                        @foreach (var hh in _kpi.HangTonThap)
+                        {
+                            <tr class="row-low">
+                                <td>@hh.MaHang</td>
+                                <td style="font-weight:600;">@hh.TenHang</td>
+                                <td class="text-center">@hh.TenDVT</td>
+                                <td class="text-right font-bold text-amber">@hh.SoLuongTon.ToString("#,##0")</td>
+                                <td class="text-right">@hh.TonToiThieu.ToString("#,##0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <div class="bento-card">
+        <div class="card-head">
+            <h3 class="card-title text-rose">Cảnh báo khách hàng nợ quá hạn</h3>
+            <span class="chip rose">@_kpi.KhachNoQuaHan.Count khách</span>
+        </div>
+        @if (_kpi.KhachNoQuaHan.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="icon-badge emerald"><LucideIcon Name="check-circle-2" Size="22" /></div>
+                <strong>Không có nợ quá hạn</strong>
+                <span style="font-size:12px;">Tất cả công nợ khách hàng đều trong thời hạn cho phép.</span>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap" style="max-height:220px;">
+                <table class="data-table">
+                    <thead><tr><th>Khách hàng</th><th class="text-center">SĐT</th><th class="text-right">Tổng nợ</th><th class="text-right">Số ngày</th></tr></thead>
+                    <tbody>
+                        @foreach (var kh in _kpi.KhachNoQuaHan)
+                        {
+                            <tr class="row-overdue">
+                                <td style="font-weight:600;">@kh.TenDoiTuong</td>
+                                <td class="text-center">@kh.SoDienThoai</td>
+                                <td class="text-right font-bold text-rose">@kh.CongNo.ToString("#,##0") ₫</td>
+                                <td class="text-right">@kh.SoNgayNo ngày</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private DashboardKpiDTO _kpi = new();
+    private List<ThongKeDoanhThuDTO> _miniSeries = new();
+    private List<TopBanChayDTO> _topItems = new();
+    private bool _lastThemeDark;
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Tổng quan hoạt động cửa hàng");
+        UiState.OnChange += HandleUiChange;
+        _lastThemeDark = UiState.IsDarkMode;
+        LoadData();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await AnimateAndRenderChart();
+        }
+    }
+
+    private async void HandleUiChange()
+    {
+        if (_lastThemeDark != UiState.IsDarkMode)
+        {
+            _lastThemeDark = UiState.IsDarkMode;
+            await InvokeAsync(RenderMiniChart);
+        }
+    }
+
+    private void LoadData()
+    {
+        try
+        {
+            _kpi = ThongKeBus.LayDashboard();
+            _miniSeries = ThongKeBus.LayDoanhThuMiniDashboard(7);
+            if (UserSession.IsChuCuaHang)
+            {
+                _topItems = ThongKeBus.LayTopHangBanChay(DateTime.Today.AddDays(-30), DateTime.Today, 4);
+            }
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task RefreshManual()
+    {
+        LoadData();
+        StateHasChanged();
+        await AnimateAndRenderChart();
+        Toasts.Success("Đã cập nhật số liệu tổng quan mới nhất.");
+    }
+
+    private async Task AnimateAndRenderChart()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("QLBH.animateNumber", "kpi-rev", _kpi.DoanhThuHomNay, " ₫");
+            await JS.InvokeVoidAsync("QLBH.animateNumber", "kpi-inv", _kpi.SoHoaDonHomNay, "");
+            await JS.InvokeVoidAsync("QLBH.animateNumber", "kpi-low", _kpi.SoHangTonThap, "");
+            await JS.InvokeVoidAsync("QLBH.animateNumber", "kpi-debt", _kpi.SoKhachNoQuaHan, "");
+            await RenderMiniChart();
+        }
+        catch { }
+    }
+
+    private async Task RenderMiniChart()
+    {
+        try
+        {
+            var labels = _miniSeries.Select(x => x.NhanThoiGian).ToArray();
+            var vals = _miniSeries.Select(x => (double)x.DoanhThu).ToArray();
+            await JS.InvokeVoidAsync("QLBH.renderChart", "dash-rev-chart", "line", labels, vals, "Doanh thu", Array.Empty<double>(), "", UiState.IsDarkMode);
+        }
+        catch { }
+    }
+
+    private void ClickOverdueCard()
+    {
+        if (!UserSession.IsChuCuaHang)
+        {
+            Toasts.Warning("Chỉ Chủ cửa hàng mới có quyền truy cập mục Công nợ.");
+            return;
+        }
+        Nav.NavigateTo("congno");
+    }
+
+    public void Dispose() => UiState.OnChange -= HandleUiChange;
+}

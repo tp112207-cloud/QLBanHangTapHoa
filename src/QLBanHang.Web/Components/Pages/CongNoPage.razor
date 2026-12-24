@@ -1,0 +1,320 @@
+@page "/congno"
+@attribute [Authorize(Roles = "ChuCuaHang")]
+@inject CongNoBUS CongNoBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Công nợ — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+    <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" class="btn @(_mode == "KhachHang" ? "btn-primary" : "btn-secondary")" @onclick='() => SwitchMode("KhachHang")'>
+            <LucideIcon Name="users" Size="15" /> Khách hàng nợ
+        </button>
+        <button type="button" class="btn @(_mode == "NhaCungCap" ? "btn-primary" : "btn-secondary")" @onclick='() => SwitchMode("NhaCungCap")'>
+            <LucideIcon Name="truck" Size="15" /> Nợ nhà cung cấp
+        </button>
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:center;">
+        <div class="chip rose" style="font-size:12.5px;padding:6px 12px;">
+            Tổng nợ: <strong class="num" style="margin-left:4px;">@_tongNo.ToString("#,##0") ₫</strong>
+        </div>
+        <div class="chip amber" style="font-size:12.5px;padding:6px 12px;">
+            Quá hạn: <strong class="num" style="margin-left:4px;">@_soQuaHan</strong>
+        </div>
+    </div>
+</div>
+
+<div class="bento-card filter-bar">
+    <div class="filter-item" style="flex:1;min-width:220px;">
+        <label class="field-label">Tìm theo tên hoặc số điện thoại</label>
+        <input class="input" placeholder="Nhập tên hoặc SĐT..." @bind="_keyword" @bind:event="oninput" @bind:after="LoadList" />
+    </div>
+    <label style="font-size:12.5px;font-weight:600;color:var(--text-secondary);display:flex;align-items:center;gap:6px;height:35px;cursor:pointer;">
+        <input type="checkbox" @bind="_chiConNo" @bind:after="LoadList" /> Chỉ hiện đối tượng còn nợ
+    </label>
+    <button type="button" class="btn btn-secondary" @onclick="LoadList">
+        <LucideIcon Name="refresh-cw" Size="14" /> Tải lại
+    </button>
+</div>
+
+<div class="crud-split" style="grid-template-columns:1.15fr 0.85fr;">
+    <section class="bento-card crud-pane">
+        <div class="card-head" style="padding:10px 14px;border-bottom:1px solid var(--border-subtle);">
+            <h3 class="card-title">@(_mode == "KhachHang" ? "Danh sách công nợ khách hàng" : "Danh sách công nợ nhà cung cấp")</h3>
+            <span class="chip muted">@_items.Count dòng</span>
+        </div>
+        <div class="table-wrap" style="flex:1;">
+            @if (_items.Count == 0)
+            {
+                <div class="empty-state">
+                    <div class="icon-badge emerald"><LucideIcon Name="check-circle-2" Size="22" /></div>
+                    <strong>Không có công nợ phù hợp</strong>
+                    <span style="font-size:12px;">Tất cả khoản nợ đã được tất toán hoặc không khớp từ khóa.</span>
+                </div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Đối tượng</th>
+                            <th class="text-center">SĐT</th>
+                            <th class="text-right">Tổng nợ</th>
+                            <th class="text-center">Nợ cũ nhất</th>
+                            <th class="text-center">Trạng thái</th>
+                            <th class="text-center">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in _items)
+                        {
+                            var row = item;
+                            bool isSelected = _selected?.MaDoiTuong == row.MaDoiTuong && _selected?.LoaiDoiTuong == row.LoaiDoiTuong;
+                            <tr class="@(row.QuaHan ? "row-overdue" : "") @(isSelected ? "selected" : "")" style="cursor:pointer;" @onclick="() => SelectItem(row)">
+                                <td style="font-weight:600;">@row.TenDoiTuong</td>
+                                <td class="text-center num">@(row.SoDienThoai ?? "—")</td>
+                                <td class="text-right money font-bold @(row.CongNo > 0 ? "text-rose" : "text-emerald")">@row.CongNo.ToString("#,##0") ₫</td>
+                                <td class="text-center num">@(row.NgayNoCuNhat.HasValue ? row.NgayNoCuNhat.Value.ToString("dd/MM/yyyy") : "—")</td>
+                                <td class="text-center">
+                                    @if (row.CongNo <= 0)
+                                    {
+                                        <span class="chip emerald">Hết nợ</span>
+                                    }
+                                    else if (row.QuaHan)
+                                    {
+                                        <span class="chip rose">Quá hạn @row.SoNgayNo ng</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="chip amber">Trong hạn @row.SoNgayNo ng</span>
+                                    }
+                                </td>
+                                <td class="text-center" @onclick:stopPropagation="true">
+                                    @if (row.CongNo > 0)
+                                    {
+                                        <button type="button" class="btn btn-xs btn-primary" @onclick="() => OpenPayModal(row)">
+                                            @(_mode == "KhachHang" ? "Thu nợ" : "Trả nợ")
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane">
+        <div class="card-head" style="padding:10px 14px;border-bottom:1px solid var(--border-subtle);">
+            <h3 class="card-title text-emerald">
+                @(_selected == null ? "Chi tiết phiếu còn nợ" : $"Phiếu còn nợ — {_selected.TenDoiTuong}")
+            </h3>
+            @if (_selected != null && _selected.CongNo > 0)
+            {
+                <button type="button" class="btn btn-xs btn-primary" @onclick="() => OpenPayModal(_selected)">
+                    <LucideIcon Name="wallet" Size="13" /> @(_mode == "KhachHang" ? "Ghi thu nợ" : "Ghi trả nợ")
+                </button>
+            }
+        </div>
+        <div class="table-wrap" style="flex:1;">
+            @if (_selected == null)
+            {
+                <div class="empty-state">
+                    <div class="icon-badge sky"><LucideIcon Name="receipt" Size="20" /></div>
+                    <strong>Chọn một đối tượng bên trái</strong>
+                    <span style="font-size:12px;">Xem chi tiết từng hóa đơn hoặc phiếu nhập chưa thanh toán đủ.</span>
+                </div>
+            }
+            else if (_details.Count == 0)
+            {
+                <div class="empty-state">
+                    <div class="icon-badge emerald"><LucideIcon Name="check-circle-2" Size="20" /></div>
+                    <strong>Không có phiếu lẻ còn nợ</strong>
+                    <span style="font-size:12px;">Tổng dư nợ hiện tại: @_selected.CongNo.ToString("#,##0") ₫.</span>
+                </div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Mã phiếu</th>
+                            <th class="text-center">Ngày lập</th>
+                            <th class="text-right">Tổng tiền</th>
+                            <th class="text-right">Đã trả</th>
+                            <th class="text-right">Còn nợ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ct in _details)
+                        {
+                            <tr class="@(ct.QuaHan ? "row-overdue" : "")">
+                                <td class="num" style="font-weight:600;">@ct.MaPhieu</td>
+                                <td class="text-center num">@ct.NgayPhieu.ToString("dd/MM/yyyy")</td>
+                                <td class="text-right money">@ct.TongTien.ToString("#,##0") ₫</td>
+                                <td class="text-right money text-emerald">@ct.DaTra.ToString("#,##0") ₫</td>
+                                <td class="text-right money font-bold text-rose">
+                                    @ct.ConNo.ToString("#,##0") ₫
+                                    <div style="font-size:10.5px;font-weight:500;">@ct.SoNgayNo ngày</div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </aside>
+</div>
+
+@if (_showPayModal && _payTarget != null)
+{
+    <div class="modal-backdrop" @onclick="ClosePayModal">
+        <div class="modal-panel" style="max-width:440px;" @onclick:stopPropagation="true">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h3 class="card-title text-emerald">
+                    @(_payTarget.LoaiDoiTuong == "KhachHang" ? "Ghi nhận thu nợ khách hàng" : "Ghi nhận trả nợ nhà cung cấp")
+                </h3>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="ClosePayModal"><LucideIcon Name="x" Size="14" /></button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                    <div style="font-size:12px;color:var(--text-secondary);">Đối tượng</div>
+                    <div style="font-size:15px;font-weight:700;">@_payTarget.TenDoiTuong</div>
+                    <div style="font-size:12.5px;margin-top:4px;">Dư nợ hiện tại: <strong class="text-rose money">@_payTarget.CongNo.ToString("#,##0") ₫</strong></div>
+                </div>
+
+                <div>
+                    <label class="field-label">Số tiền thanh toán (₫) (*)</label>
+                    <input type="number" class="input num" min="1" max="@_payTarget.CongNo" step="1000" @bind="_payAmount" />
+                    <div style="display:flex;gap:6px;margin-top:6px;">
+                        <button type="button" class="btn btn-xs btn-outline-emerald" @onclick="() => _payAmount = _payTarget.CongNo">Trả hết</button>
+                        <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _payAmount = Math.Round(_payTarget.CongNo / 2m, 0)">50%</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="field-label">Ghi chú thanh toán</label>
+                    <textarea rows="2" class="textarea" placeholder="VD: Khách chuyển khoản trả bớt..." @bind="_payNote"></textarea>
+                </div>
+
+                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+                    <button type="button" class="btn btn-secondary" @onclick="ClosePayModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="ConfirmPay">Xác nhận thanh toán</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _mode = "KhachHang";
+    private bool _chiConNo = true;
+    private string _keyword = "";
+    private List<CongNoDoiTuongDTO> _items = new();
+    private CongNoDoiTuongDTO _selected;
+    private List<CongNoPhieuItemDTO> _details = new();
+    private decimal _tongNo;
+    private int _soQuaHan;
+
+    private bool _showPayModal;
+    private CongNoDoiTuongDTO _payTarget;
+    private decimal _payAmount;
+    private string _payNote = "";
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Quản lý công nợ");
+        LoadList();
+    }
+
+    private void SwitchMode(string mode)
+    {
+        _mode = mode;
+        _selected = null;
+        _details.Clear();
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            _items = _mode == "KhachHang"
+                ? CongNoBus.LayCongNoKhachHang(_chiConNo, _keyword)
+                : CongNoBus.LayCongNoNhaCungCap(_chiConNo, _keyword);
+            _tongNo = _items.Sum(x => x.CongNo);
+            _soQuaHan = _items.Count(x => x.QuaHan && x.CongNo > 0);
+
+            if (_selected != null)
+            {
+                var found = _items.FirstOrDefault(x => x.MaDoiTuong == _selected.MaDoiTuong && x.LoaiDoiTuong == _selected.LoaiDoiTuong);
+                if (found != null) SelectItem(found);
+                else { _selected = null; _details.Clear(); }
+            }
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private void SelectItem(CongNoDoiTuongDTO row)
+    {
+        _selected = row;
+        try
+        {
+            _details = _mode == "KhachHang"
+                ? CongNoBus.LayChiTietNoKhachHang(row.MaDoiTuong)
+                : CongNoBus.LayChiTietNoNhaCungCap(row.MaDoiTuong);
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private void OpenPayModal(CongNoDoiTuongDTO target)
+    {
+        _payTarget = target;
+        _payAmount = target.CongNo;
+        _payNote = target.LoaiDoiTuong == "KhachHang"
+            ? $"Thu nợ khách hàng {target.TenDoiTuong}"
+            : $"Trả nợ nhà cung cấp {target.TenDoiTuong}";
+        _showPayModal = true;
+    }
+
+    private void ClosePayModal()
+    {
+        _showPayModal = false;
+        _payTarget = null;
+    }
+
+    private void ConfirmPay()
+    {
+        if (_payTarget == null) return;
+        try
+        {
+            if (_payAmount <= 0 || _payAmount > _payTarget.CongNo)
+            {
+                Toasts.Warning($"Số tiền thanh toán phải từ 1 ₫ đến {_payTarget.CongNo:#,##0} ₫.");
+                return;
+            }
+
+            if (_payTarget.LoaiDoiTuong == "KhachHang")
+                CongNoBus.ThuNoKhachHang(_payTarget.MaDoiTuong, _payAmount, _payNote);
+            else
+                CongNoBus.TraNoNhaCungCap(_payTarget.MaDoiTuong, _payAmount, _payNote);
+
+            Toasts.Success($"Đã ghi nhận thanh toán {_payAmount:#,##0} ₫ thành công.");
+            ClosePayModal();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+}

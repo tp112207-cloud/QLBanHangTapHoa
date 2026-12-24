@@ -1,0 +1,77 @@
+@inject NguoiDungBUS NguoiDungBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+@implements IDisposable
+
+@if (UiState.ChangePasswordOpen)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal-panel" style="max-width:410px;" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <h3 class="card-title" style="display:flex;align-items:center;gap:8px;">
+                    <LucideIcon Name="key-round" Size="18" Class="text-emerald" /> Đổi mật khẩu cá nhân
+                </h3>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="Close"><LucideIcon Name="x" Size="14" /></button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="chip rose" style="width:100%;padding:8px 10px;border-radius:8px;margin-bottom:10px;white-space:normal;">@_error</div>
+            }
+
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <div>
+                    <label class="field-label">Mật khẩu hiện tại</label>
+                    <input type="password" class="input" @bind="_oldPass" />
+                </div>
+                <div>
+                    <label class="field-label">Mật khẩu mới (tối thiểu 4 ký tự)</label>
+                    <input type="password" class="input" @bind="_newPass" />
+                </div>
+                <div>
+                    <label class="field-label">Xác nhận mật khẩu mới</label>
+                    <input type="password" class="input" @bind="_confirmPass" />
+                </div>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="btn btn-secondary" @onclick="Close">Hủy</button>
+                <button type="button" class="btn btn-primary" @onclick="Save">Lưu mật khẩu mới</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _oldPass = "";
+    private string _newPass = "";
+    private string _confirmPass = "";
+    private string _error = "";
+
+    protected override void OnInitialized() => UiState.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+
+    private void Save()
+    {
+        _error = "";
+        try
+        {
+            NguoiDungBus.DoiMatKhauCaNhan(_oldPass, _newPass, _confirmPass);
+            Toasts.Success("Đổi mật khẩu thành công.");
+            Close();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void Close()
+    {
+        _oldPass = _newPass = _confirmPass = _error = "";
+        UiState.ChangePasswordOpen = false;
+        UiState.Notify();
+    }
+
+    public void Dispose() => UiState.OnChange -= HandleChange;
+}

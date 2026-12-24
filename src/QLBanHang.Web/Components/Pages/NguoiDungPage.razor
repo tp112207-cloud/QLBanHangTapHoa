@@ -1,0 +1,217 @@
+@page "/nguoidung"
+@attribute [Authorize(Roles = "ChuCuaHang")]
+@inject NguoiDungBUS NguoiDungBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Quản lý tài khoản — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="crud-split">
+    <section class="bento-card crud-pane">
+        <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;">
+            <input class="input" style="flex:1;" placeholder="Tìm tên đăng nhập hoặc họ tên..." @bind="_keyword" @bind:event="oninput" @bind:after="LoadList" />
+            <button type="button" class="btn btn-secondary" @onclick="LoadList"><LucideIcon Name="refresh-cw" Size="14" /></button>
+        </div>
+        <div class="table-wrap" style="flex:1;">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Tên đăng nhập</th>
+                        <th>Họ tên</th>
+                        <th class="text-center">Vai trò</th>
+                        <th class="text-center">Ngày tạo</th>
+                        <th class="text-center">Sai MK</th>
+                        <th class="text-center">Trạng thái</th>
+                        <th class="text-center">Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var nd in _items)
+                    {
+                        var row = nd;
+                        <tr class="@(_form.MaND == row.MaND ? "selected" : "")" style="cursor:pointer;" @onclick="() => Select(row)">
+                            <td class="num">@row.MaND</td>
+                            <td style="font-weight:700;">@row.TenDangNhap</td>
+                            <td>@row.HoTen</td>
+                            <td class="text-center">
+                                <span class="chip @(row.VaiTro == "ChuCuaHang" ? "emerald" : "sky")">
+                                    @(row.VaiTro == "ChuCuaHang" ? "Chủ cửa hàng" : "Nhân viên")
+                                </span>
+                            </td>
+                            <td class="text-center num">@row.NgayTao.ToString("dd/MM/yyyy")</td>
+                            <td class="text-center num @(row.SoLanSai > 0 ? "text-amber font-bold" : "")">@row.SoLanSai</td>
+                            <td class="text-center">
+                                <span class="chip @(row.TrangThai ? "emerald" : "rose")">@(row.TrangThai ? "Hoạt động" : "Đã khóa")</span>
+                            </td>
+                            <td class="text-center" @onclick:stopPropagation="true" style="white-space:nowrap;">
+                                <button type="button" class="btn btn-xs btn-secondary" title="Đặt lại mật khẩu" @onclick="() => OpenReset(row)">
+                                    <LucideIcon Name="key-round" Size="12" />
+                                </button>
+                                @if (row.MaND != UserSession.MaND)
+                                {
+                                    <button type="button" class="btn btn-xs @(row.TrangThai ? "btn-danger" : "btn-primary")" title="@(row.TrangThai ? "Khóa" : "Mở khóa")" @onclick="() => ToggleLock(row)">
+                                        <LucideIcon Name="@(row.TrangThai ? "lock" : "unlock")" Size="12" />
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 class="card-title text-emerald">@(_form.MaND > 0 ? "Cập nhật tài khoản" : "Thêm tài khoản mới")</h3>
+            <button type="button" class="btn btn-xs btn-secondary" @onclick="ResetForm">Làm mới</button>
+        </div>
+        <div class="crud-form-scroll">
+            <div>
+                <label class="field-label">Tên đăng nhập (*)</label>
+                <input class="input" disabled="@(_form.MaND > 0)" @bind="_form.TenDangNhap" placeholder="VD: nv02" />
+            </div>
+            <div>
+                <label class="field-label">Họ tên (*)</label>
+                <input class="input" @bind="_form.HoTen" placeholder="Nguyễn Văn B" />
+            </div>
+            <div>
+                <label class="field-label">Vai trò (*)</label>
+                <select class="select" @bind="_form.VaiTro">
+                    <option value="NhanVien">Nhân viên bán hàng</option>
+                    <option value="ChuCuaHang">Chủ cửa hàng (Toàn quyền)</option>
+                </select>
+            </div>
+            @if (_form.MaND <= 0)
+            {
+                <div>
+                    <label class="field-label">Mật khẩu khởi tạo (*)</label>
+                    <input type="password" class="input" @bind="_initPassword" placeholder="Ít nhất 4 ký tự" />
+                </div>
+            }
+            <label style="font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;">
+                <input type="checkbox" @bind="_form.TrangThai" /> Tài khoản đang hoạt động
+            </label>
+        </div>
+        <button type="button" class="btn btn-primary" style="width:100%;margin-top:12px;" @onclick="Save">
+            @(_form.MaND > 0 ? "Lưu cập nhật" : "Tạo tài khoản")
+        </button>
+    </aside>
+</div>
+
+@if (_resetTarget != null)
+{
+    <div class="modal-backdrop" @onclick="() => _resetTarget = null">
+        <div class="modal-panel" style="max-width:400px;" @onclick:stopPropagation="true">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h3 class="card-title text-emerald">Đặt lại mật khẩu</h3>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _resetTarget = null"><LucideIcon Name="x" Size="14" /></button>
+            </div>
+            <p style="font-size:13px;color:var(--text-secondary);margin-top:0;">
+                Đặt mật khẩu mới cho tài khoản <strong style="color:var(--text-primary);">@_resetTarget.TenDangNhap</strong> (@_resetTarget.HoTen). Hệ thống sẽ tạo Salt mới ngẫu nhiên.
+            </p>
+            <div>
+                <label class="field-label">Mật khẩu mới (*)</label>
+                <input type="password" class="input" @bind="_resetPassword" placeholder="Ít nhất 4 ký tự" />
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+                <button type="button" class="btn btn-secondary" @onclick="() => _resetTarget = null">Hủy</button>
+                <button type="button" class="btn btn-primary" @onclick="ConfirmReset">Đặt lại mật khẩu</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<NguoiDung> _items = new();
+    private NguoiDung _form = new() { VaiTro = "NhanVien", TrangThai = true };
+    private string _keyword = "";
+    private string _initPassword = "";
+    private NguoiDung _resetTarget;
+    private string _resetPassword = "";
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Quản lý người dùng & Phân quyền");
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try { _items = NguoiDungBus.LayDanhSach(_keyword); }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void Select(NguoiDung r)
+    {
+        _form = new NguoiDung
+        {
+            MaND = r.MaND,
+            TenDangNhap = r.TenDangNhap,
+            HoTen = r.HoTen,
+            VaiTro = r.VaiTro,
+            TrangThai = r.TrangThai,
+            SoLanSai = r.SoLanSai,
+            NgayTao = r.NgayTao
+        };
+    }
+
+    private void ResetForm()
+    {
+        _form = new NguoiDung { VaiTro = "NhanVien", TrangThai = true };
+        _initPassword = "";
+    }
+
+    private void Save()
+    {
+        try
+        {
+            if (_form.MaND > 0)
+            {
+                NguoiDungBus.CapNhatNguoiDung(_form);
+                Toasts.Success("Đã cập nhật thông tin tài khoản.");
+            }
+            else
+            {
+                NguoiDungBus.ThemNguoiDung(_form, _initPassword);
+                Toasts.Success($"Đã tạo tài khoản {_form.TenDangNhap} thành công.");
+                ResetForm();
+            }
+            LoadList();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void ToggleLock(NguoiDung row)
+    {
+        try
+        {
+            NguoiDungBus.KhoaMoKhoa(row.MaND, !row.TrangThai);
+            Toasts.Success(row.TrangThai ? $"Đã khóa tài khoản {row.TenDangNhap}." : $"Đã mở khóa tài khoản {row.TenDangNhap}.");
+            LoadList();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void OpenReset(NguoiDung row)
+    {
+        _resetTarget = row;
+        _resetPassword = "";
+    }
+
+    private void ConfirmReset()
+    {
+        if (_resetTarget == null) return;
+        try
+        {
+            NguoiDungBus.DatLaiMatKhau(_resetTarget.MaND, _resetPassword);
+            Toasts.Success($"Đã đặt lại mật khẩu cho {_resetTarget.TenDangNhap}.");
+            _resetTarget = null;
+            _resetPassword = "";
+            LoadList();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}

@@ -1,0 +1,199 @@
+@page "/thuchi"
+@attribute [Authorize(Roles = "ChuCuaHang")]
+@inject CongNoBUS CongNoBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Sổ quỹ Thu / Chi — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+    <div class="bento-card spotlight-card kpi-card" style="cursor:default;min-height:92px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Tổng thu trong kỳ</span>
+            <div class="icon-badge emerald"><LucideIcon Name="download" Size="16" /></div>
+        </div>
+        <div class="kpi-val text-emerald">@_tongThu.ToString("#,##0") ₫</div>
+    </div>
+    <div class="bento-card spotlight-card kpi-card rose" style="cursor:default;min-height:92px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Tổng chi trong kỳ</span>
+            <div class="icon-badge rose"><LucideIcon Name="upload" Size="16" /></div>
+        </div>
+        <div class="kpi-val text-rose">@_tongChi.ToString("#,##0") ₫</div>
+    </div>
+    <div class="bento-card spotlight-card kpi-card" style="cursor:default;min-height:92px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Chênh lệch Thu - Chi</span>
+            <div class="icon-badge sky"><LucideIcon Name="wallet" Size="16" /></div>
+        </div>
+        <div class="kpi-val @(_chenhLech >= 0 ? "text-emerald" : "text-rose")">@_chenhLech.ToString("#,##0") ₫</div>
+    </div>
+</div>
+
+<div class="crud-split" style="grid-template-columns:1.35fr 0.65fr;">
+    <section class="bento-card crud-pane">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px;">
+            <div class="filter-item" style="min-width:130px;">
+                <label class="field-label">Từ ngày</label>
+                <input type="date" class="input" @bind="_tuNgay" />
+            </div>
+            <div class="filter-item" style="min-width:130px;">
+                <label class="field-label">Đến ngày</label>
+                <input type="date" class="input" @bind="_denNgay" />
+            </div>
+            <div class="filter-item" style="min-width:125px;">
+                <label class="field-label">Đối tượng</label>
+                <select class="select" @bind="_loaiDoiTuong">
+                    <option value="">Tất cả</option>
+                    <option value="KhachHang">Khách hàng</option>
+                    <option value="NhaCungCap">Nhà cung cấp</option>
+                    <option value="Khac">Thu/Chi khác</option>
+                </select>
+            </div>
+            <div class="filter-item" style="min-width:110px;">
+                <label class="field-label">Loại GD</label>
+                <select class="select" @bind="_loaiGiaoDich">
+                    <option value="">Tất cả</option>
+                    <option value="Thu">Thu</option>
+                    <option value="Chi">Chi</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex:1;min-width:140px;">
+                <label class="field-label">Tìm kiếm</label>
+                <input class="input" placeholder="Ghi chú, mã phiếu..." @bind="_keyword" />
+            </div>
+            <button type="button" class="btn btn-primary" @onclick="LoadList">
+                <LucideIcon Name="search" Size="14" /> Lọc
+            </button>
+        </div>
+
+        <div class="table-wrap" style="flex:1;">
+            @if (_items.Count == 0)
+            {
+                <div class="empty-state">
+                    <div class="icon-badge sky"><LucideIcon Name="arrow-left-right" Size="20" /></div>
+                    <strong>Không có giao dịch nào</strong>
+                    <span style="font-size:12px;">Thử mở rộng khoảng ngày từ @_tuNgay.ToString("dd/MM/yyyy") đến @_denNgay.ToString("dd/MM/yyyy").</span>
+                </div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th class="text-center">Thời gian</th>
+                            <th class="text-center">Loại</th>
+                            <th>Đối tượng</th>
+                            <th>Mã phiếu</th>
+                            <th class="text-right">Số tiền</th>
+                            <th>Ghi chú</th>
+                            <th>Người lập</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in _items)
+                        {
+                            <tr>
+                                <td class="text-center num" style="white-space:nowrap;">@item.ThoiGian.ToString("dd/MM/yyyy HH:mm")</td>
+                                <td class="text-center">
+                                    <span class="chip @(item.LoaiGiaoDich == "Thu" ? "emerald" : "rose")">@item.LoaiGiaoDich</span>
+                                </td>
+                                <td style="font-weight:600;">@item.DoiTuongHienThi</td>
+                                <td class="num">@(string.IsNullOrEmpty(item.MaPhieuLienQuan) ? "—" : item.MaPhieuLienQuan)</td>
+                                <td class="text-right money font-bold @(item.LoaiGiaoDich == "Thu" ? "text-emerald" : "text-rose")">
+                                    @(item.LoaiGiaoDich == "Thu" ? "+" : "-")@item.SoTien.ToString("#,##0") ₫
+                                </td>
+                                <td>@item.GhiChu</td>
+                                <td>@item.TenNguoiThucHien</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane">
+        <div class="card-head" style="padding:0 0 10px 0;border-bottom:1px solid var(--border-subtle);margin-bottom:12px;">
+            <h3 class="card-title text-emerald">Ghi nhận Thu / Chi khác</h3>
+        </div>
+        <div class="crud-form-scroll">
+            <div>
+                <label class="field-label">Loại giao dịch (*)</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button type="button" class="btn @(_newLoai == "Thu" ? "btn-primary" : "btn-secondary")" @onclick='() => _newLoai = "Thu"'>Khoản Thu</button>
+                    <button type="button" class="btn @(_newLoai == "Chi" ? "btn-danger" : "btn-secondary")" @onclick='() => _newLoai = "Chi"'>Khoản Chi</button>
+                </div>
+            </div>
+            <div>
+                <label class="field-label">Số tiền (₫) (*)</label>
+                <input type="number" class="input num" min="1000" step="1000" @bind="_newSoTien" />
+            </div>
+            <div>
+                <label class="field-label">Mã chứng từ / phiếu liên quan (tùy chọn)</label>
+                <input class="input" placeholder="VD: PC001, Tiền điện T12..." @bind="_newMaPhieu" />
+            </div>
+            <div>
+                <label class="field-label">Nội dung / Ghi chú (*)</label>
+                <textarea rows="4" class="textarea" placeholder="VD: Trả tiền điện nước cửa hàng, thuê mặt bằng, bán ve chai..." @bind="_newGhiChu"></textarea>
+            </div>
+        </div>
+        <button type="button" class="btn @(_newLoai == "Thu" ? "btn-primary" : "btn-danger")" style="width:100%;margin-top:12px;" @onclick="SaveOther">
+            <LucideIcon Name="plus" Size="15" /> Lưu phiếu @_newLoai
+        </button>
+    </aside>
+</div>
+
+@code {
+    private DateTime _tuNgay = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _denNgay = DateTime.Today;
+    private string _loaiDoiTuong = "";
+    private string _loaiGiaoDich = "";
+    private string _keyword = "";
+    private List<LichSuThanhToanViewDTO> _items = new();
+    private decimal _tongThu;
+    private decimal _tongChi;
+    private decimal _chenhLech => _tongThu - _tongChi;
+
+    private string _newLoai = "Chi";
+    private decimal _newSoTien;
+    private string _newMaPhieu = "";
+    private string _newGhiChu = "";
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Sổ quỹ Thu / Chi");
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            _items = CongNoBus.LayLichSuThanhToan(_tuNgay, _denNgay, _loaiDoiTuong, _loaiGiaoDich, _keyword);
+            _tongThu = _items.Where(x => x.LoaiGiaoDich == "Thu").Sum(x => x.SoTien);
+            _tongChi = _items.Where(x => x.LoaiGiaoDich == "Chi").Sum(x => x.SoTien);
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private void SaveOther()
+    {
+        try
+        {
+            CongNoBus.GhiNhanThuChiKhac(_newLoai, _newSoTien, _newMaPhieu, _newGhiChu);
+            Toasts.Success($"Đã ghi nhận khoản {_newLoai} {_newSoTien:#,##0} ₫.");
+            _newSoTien = 0;
+            _newMaPhieu = "";
+            _newGhiChu = "";
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+}

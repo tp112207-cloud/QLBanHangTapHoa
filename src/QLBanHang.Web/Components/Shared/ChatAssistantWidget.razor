@@ -1,0 +1,214 @@
+@inject ChatAssistantBUS ChatBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@implements IDisposable
+
+@if (!IsPosRoute)
+{
+    <button type="button" class="chat-fab no-print" title="Mở Trợ lý AI" @onclick="() => ToggleDrawer()">
+        <LucideIcon Name="@(UiState.ChatOpen ? "x" : "message-circle")" Size="22" />
+    </button>
+}
+
+@if (UiState.ChatOpen)
+{
+    <div class="chat-drawer no-print">
+        <div class="chat-header">
+            <div style="display:flex;align-items:center;gap:9px;">
+                <div class="icon-badge emerald" style="width:32px;height:32px;"><LucideIcon Name="bot" Size="18" /></div>
+                <div>
+                    <div style="font-weight:700;font-size:13px;line-height:1.15;">Trợ lý Tạp Hóa AI</div>
+                    <div style="display:flex;align-items:center;gap:6px;margin-top:2px;">
+                        <span style="font-size:10.5px;color:var(--text-muted);font-weight:600;">@UserSession.VaiTroHienThi</span>
+                        @if (_aiOnline)
+                        {
+                            <span style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:var(--emerald);padding:1px 6px;border-radius:999px;background:var(--emerald-soft);border:1px solid var(--emerald-border);">
+                                <span style="width:6px;height:6px;border-radius:50%;background:var(--emerald);display:inline-block;"></span>
+                                AI Trực tuyến
+                            </span>
+                        }
+                        else
+                        {
+                            <span style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:600;color:var(--text-muted);padding:1px 6px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                                Nội bộ Offline
+                            </span>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div style="display:flex;gap:5px;">
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="ResetChat">Xóa</button>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="() => UiState.ToggleChat(false)"><LucideIcon Name="x" Size="13" /></button>
+            </div>
+        </div>
+
+        <div id="chat-scroll-area" class="chat-messages">
+            @foreach (var msg in _messages)
+            {
+                <div class="chat-bubble-row @(msg.IsUser ? "user" : "bot")">
+                    <div class="chat-bubble">@msg.Text</div>
+                    <div class="chat-time">@msg.Time.ToString("HH:mm")</div>
+                </div>
+            }
+            @if (_isSending)
+            {
+                <div class="chat-bubble-row bot">
+                    <div class="chat-bubble" style="color:var(--text-muted);font-style:italic;">Đang trả lời...</div>
+                </div>
+            }
+            <div id="chat-bottom-anchor" style="height:14px;flex-shrink:0;"></div>
+        </div>
+
+        <div class="chat-chips">
+            @foreach (var chip in _chips)
+            {
+                string c = chip;
+                <button type="button" class="chat-chip" @onclick="() => SendAsync(c)">@c</button>
+            }
+        </div>
+
+        <div class="chat-input-bar">
+            <div class="barcode-focus-beam" style="flex:1;height:34px;padding:0 10px;">
+                <input id="chat-input-box"
+                       type="text"
+                       placeholder="Hỏi giá, tồn kho, 1+1=?, doanh thu..."
+                       @bind="_draft"
+                       @bind:event="oninput"
+                       @onkeydown="HandleKey" />
+            </div>
+            <button type="button" class="btn btn-primary btn-icon" style="height:34px;width:36px;" disabled="@_isSending" @onclick="() => SendAsync(_draft)">
+                <LucideIcon Name="send" Size="15" />
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private class MsgItem { public bool IsUser; public string Text; public DateTime Time; }
+
+    private readonly List<MsgItem> _messages = new();
+    private string[] _chips = Array.Empty<string>();
+    private string _draft = "";
+    private bool _isSending;
+    private bool _initialized;
+    private bool _aiOnline;
+    private bool _shouldScrollBottom;
+    private bool IsPosRoute => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("pos", StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        UiState.OnChange += HandleUiChange;
+        Nav.LocationChanged += HandleLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_shouldScrollBottom && UiState.ChatOpen)
+        {
+            _shouldScrollBottom = false;
+            try { await JS.InvokeVoidAsync("QLBH.scrollToBottom", "chat-scroll-area"); } catch { }
+        }
+    }
+
+    private void HandleLocationChanged(object sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        StateHasChanged();
+    }
+
+    private void RefreshAiBadge()
+    {
+        try { _aiOnline = UserSession.IsAuthenticated && ChatBus.DaKetNoiAi; }
+        catch { _aiOnline = false; }
+    }
+
+    private void EnsureSeeded()
+    {
+        RefreshAiBadge();
+        if (_initialized || !UserSession.IsAuthenticated) return;
+        _initialized = true;
+        _chips = ChatBus.LayGoiYNhanh();
+        ResetChat();
+    }
+
+    private async void HandleUiChange()
+    {
+        RefreshAiBadge();
+        if (UiState.ChatOpen)
+        {
+            EnsureSeeded();
+            _shouldScrollBottom = true;
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(40);
+            try
+            {
+                await JS.InvokeVoidAsync("QLBH.scrollToBottom", "chat-scroll-area");
+                await JS.InvokeVoidAsync("QLBH.focusElement", "chat-input-box");
+            }
+            catch { }
+        }
+        else
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ToggleDrawer()
+    {
+        EnsureSeeded();
+        UiState.ToggleChat();
+    }
+
+    private void ResetChat()
+    {
+        _messages.Clear();
+        string greeting = $"Chào {(string.IsNullOrWhiteSpace(UserSession.HoTen) ? "bạn" : UserSession.HoTen)}! Mình là trợ lý nội bộ ({UserSession.VaiTroHienThi}). Bạn có thể hỏi nhanh giá hàng, tồn kho, tính nhẩm (vd: 1+1=?, 45k+12k){(UserSession.IsChuCuaHang ? ", doanh thu, lợi nhuận hoặc công nợ" : "")}.";
+        _messages.Add(new MsgItem { IsUser = false, Text = greeting, Time = DateTime.Now });
+    }
+
+    private async Task HandleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_isSending)
+        {
+            await SendAsync(_draft);
+        }
+    }
+
+    private async Task SendAsync(string raw)
+    {
+        if (_isSending) return;
+        string q = (raw ?? "").Trim();
+        if (string.IsNullOrEmpty(q)) return;
+
+        EnsureSeeded();
+        var historySnapshot = _messages.Select(m => (m.IsUser, m.Text)).ToList();
+        _draft = "";
+        _messages.Add(new MsgItem { IsUser = true, Text = q, Time = DateTime.Now });
+        _isSending = true;
+        _shouldScrollBottom = true;
+        StateHasChanged();
+
+        try
+        {
+            string reply = await ChatBus.TraLoiAsync(q, historySnapshot);
+            _messages.Add(new MsgItem { IsUser = false, Text = reply, Time = DateTime.Now });
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new MsgItem { IsUser = false, Text = "Lỗi xử lý: " + ex.Message, Time = DateTime.Now });
+        }
+        finally
+        {
+            _isSending = false;
+            _shouldScrollBottom = true;
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        UiState.OnChange -= HandleUiChange;
+        Nav.LocationChanged -= HandleLocationChanged;
+    }
+}

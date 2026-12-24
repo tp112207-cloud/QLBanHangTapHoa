@@ -1,0 +1,169 @@
+@page "/login"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Đăng nhập — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="login-shell">
+    <!-- Left Brand Panel: ALWAYS Obsidian Dark with crisp white text -->
+    <section class="login-brand">
+        <div>
+            <div class="login-badge-pill">
+                <LucideIcon Name="store" Size="15" />
+                <span>GROCERY POS PRO • .NET 8</span>
+            </div>
+            <h1 style="font-size:30px;font-weight:800;line-height:1.2;margin:22px 0 10px;color:#FFFFFF;letter-spacing:-0.02em;">
+                QUẢN LÝ BÁN HÀNG<br />CỬA HÀNG TẠP HÓA
+            </h1>
+            <p style="font-size:15px;font-weight:600;color:#34D399;margin:0;">
+                Tạp Hóa Thanh Trúc — Nhanh chóng, chính xác, hiện đại
+            </p>
+
+            <div class="login-feature-list">
+                <div class="login-feature"><LucideIcon Name="check-circle-2" Size="18" Class="text-emerald" /> Quét mã vạch &amp; treo tối đa 6 đơn song song</div>
+                <div class="login-feature"><LucideIcon Name="check-circle-2" Size="18" Class="text-emerald" /> Đổi nhanh đơn vị Lẻ / Thùng chuẩn tồn kho &amp; giá vốn</div>
+                <div class="login-feature"><LucideIcon Name="check-circle-2" Size="18" Class="text-emerald" /> Thanh toán Tiền mặt, VietQR động &amp; Ghi nợ chặt chẽ</div>
+                <div class="login-feature"><LucideIcon Name="check-circle-2" Size="18" Class="text-emerald" /> In hóa đơn nhiệt K58 / K80 trực tiếp trên trình duyệt</div>
+                <div class="login-feature"><LucideIcon Name="check-circle-2" Size="18" Class="text-emerald" /> Trợ lý AI tra giá, tồn kho, doanh thu đúng phân quyền</div>
+            </div>
+        </div>
+
+        <div style="padding:14px 16px;border-radius:12px;border:1px solid rgba(52,211,153,0.22);background:rgba(16,185,129,0.06);display:flex;align-items:center;justify-content:space-between;gap:14px;">
+            <svg width="92" height="32" viewBox="0 0 92 32" fill="none" aria-hidden="true">
+                <rect x="2" y="3" width="3" height="26" fill="rgba(52,211,153,0.75)" />
+                <rect x="8" y="3" width="6" height="26" fill="rgba(52,211,153,0.55)" />
+                <rect x="17" y="3" width="2" height="26" fill="rgba(52,211,153,0.7)" />
+                <rect x="22" y="3" width="5" height="26" fill="rgba(52,211,153,0.6)" />
+                <rect x="30" y="3" width="3" height="26" fill="rgba(52,211,153,0.8)" />
+                <rect x="36" y="3" width="7" height="26" fill="rgba(52,211,153,0.55)" />
+                <rect x="46" y="3" width="2" height="26" fill="rgba(52,211,153,0.75)" />
+                <rect x="51" y="3" width="5" height="26" fill="rgba(52,211,153,0.65)" />
+                <rect x="59" y="3" width="3" height="26" fill="rgba(52,211,153,0.8)" />
+                <rect x="65" y="3" width="6" height="26" fill="rgba(52,211,153,0.6)" />
+                <rect x="74" y="3" width="2" height="26" fill="rgba(52,211,153,0.75)" />
+                <rect x="79" y="3" width="4" height="26" fill="rgba(52,211,153,0.65)" />
+                <line x1="0" y1="16" x2="90" y2="16" stroke="#10B981" stroke-width="1.8" />
+            </svg>
+            <div>
+                <div style="font-size:11.5px;font-weight:700;color:#F8FAFC;">POS BÁN LẺ • MÃ VẠCH</div>
+                <div style="font-size:11px;color:#94A3B8;">SQL Server Real-time</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Right Form Panel: Adapts cleanly to Light & Dark Mode -->
+    <section class="login-form-side">
+        <button type="button" class="btn btn-secondary" style="position:absolute;top:20px;right:24px;" @onclick="ToggleTheme">
+            <LucideIcon Name="@(_isDark ? "sun" : "moon")" Size="16" />
+            <span>@(_isDark ? "Chế độ Sáng" : "Obsidian Dark")</span>
+        </button>
+
+        <div class="bento-card login-card">
+            <h2 style="margin:0 0 6px;font-size:23px;font-weight:800;color:var(--text-primary);">Đăng nhập hệ thống</h2>
+            <p style="margin:0 0 22px;font-size:13px;color:var(--text-secondary);">Nhập tài khoản chủ cửa hàng hoặc nhân viên để bắt đầu.</p>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="chip rose" style="width:100%;padding:9px 12px;border-radius:9px;margin-bottom:14px;white-space:normal;line-height:1.35;">
+                    <LucideIcon Name="alert-triangle" Size="15" />
+                    <span>@_error</span>
+                </div>
+            }
+
+            <form @onsubmit="SubmitLogin" @onsubmit:preventDefault="true" style="display:flex;flex-direction:column;gap:14px;">
+                <div>
+                    <label class="field-label">Tên đăng nhập</label>
+                    <div class="barcode-focus-beam">
+                        <LucideIcon Name="user" Size="17" Class="text-muted" />
+                        <input id="login-username" type="text" autocomplete="username" placeholder="VD: admin hoặc nv01" @bind="_username" />
+                    </div>
+                </div>
+
+                <div>
+                    <label class="field-label">Mật khẩu</label>
+                    <div class="barcode-focus-beam">
+                        <LucideIcon Name="lock" Size="17" Class="text-muted" />
+                        <input id="login-password" type="@(_showPass ? "text" : "password")" autocomplete="current-password" placeholder="Nhập mật khẩu" @bind="_password" />
+                        <button type="button" style="border:none;background:transparent;color:var(--text-muted);cursor:pointer;padding:2px;" @onclick="() => _showPass = !_showPass" title="Hiện/ẩn mật khẩu">
+                            <LucideIcon Name="@(_showPass ? "eye-off" : "eye")" Size="16" />
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="height:42px;font-size:13.5px;margin-top:6px;" disabled="@_busy">
+                    <span>@(_busy ? "Đang xác thực..." : "ĐĂNG NHẬP")</span>
+                </button>
+            </form>
+
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-subtle);font-size:11.5px;color:var(--text-muted);text-align:center;">
+                Tài khoản thử nghiệm: <strong>admin</strong> / <strong>admin123</strong> (Chủ) &nbsp;•&nbsp; <strong>nv01</strong> / <strong>nv123</strong> (NV)
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private string _username = "";
+    private string _password = "";
+    private string _error = "";
+    private bool _showPass;
+    private bool _busy;
+    private bool _isDark;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                string t = await JS.InvokeAsync<string>("QLBH.getTheme");
+                _isDark = t == "dark";
+                await JS.InvokeVoidAsync("QLBH.focusElement", "login-username");
+                StateHasChanged();
+            }
+            catch { }
+        }
+    }
+
+    private async Task ToggleTheme()
+    {
+        _isDark = !_isDark;
+        await JS.InvokeVoidAsync("QLBH.setTheme", _isDark ? "dark" : "light");
+    }
+
+    private async Task SubmitLogin()
+    {
+        _error = "";
+        _busy = true;
+        try
+        {
+            var result = await JS.InvokeAsync<LoginResponse>("QLBH.login", _username, _password);
+            if (result != null && result.Ok)
+            {
+                Nav.NavigateTo("/", forceLoad: true);
+            }
+            else
+            {
+                _error = result?.Message ?? "Đăng nhập không thành công.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = "Không thể kết nối máy chủ: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private class LoginResponse
+    {
+        public bool Ok { get; set; }
+        public string Message { get; set; }
+        public string HoTen { get; set; }
+        public string VaiTro { get; set; }
+    }
+}

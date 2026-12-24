@@ -1,0 +1,850 @@
+@page "/pos"
+@attribute [Authorize]
+@inject HangHoaBUS HangHoaBus
+@inject KhachHangBUS KhachHangBus
+@inject DanhMucBUS DanhMucBus
+@inject BanHangBUS BanHangBus
+@inject HeThongBUS HeThongBus
+@inject UnitConversionBUS UnitBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Env
+@implements IAsyncDisposable
+
+<PageTitle>Bán hàng POS — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="pos-grid">
+    <!-- LEFT COLUMN: Search + Order Tabs + Cart + 4x4 Product Grid -->
+    <section class="bento-card pos-left">
+        <div class="pos-search-row">
+            <div class="barcode-focus-beam" style="flex:1;">
+                <LucideIcon Name="search" Size="17" Class="text-emerald" />
+                <input id="pos-barcode-input"
+                       type="text"
+                       placeholder="Quét mã vạch hoặc gõ tên / mã hàng hóa (F2)..."
+                       @bind="_searchText"
+                       @bind:event="oninput"
+                       @onkeydown="HandleSearchKey" />
+                @if (!string.IsNullOrEmpty(_searchText))
+                {
+                    <button type="button" style="border:none;background:transparent;color:var(--text-muted);cursor:pointer;" @onclick="ClearSearch">
+                        <LucideIcon Name="x" Size="15" />
+                    </button>
+                }
+            </div>
+
+            <button type="button"
+                    class="btn @(_filterNoBarcode ? "btn-amber" : "btn-secondary")"
+                    title="Lọc nhanh sản phẩm chưa gán mã vạch"
+                    @onclick="ToggleNoBarcodeFilter">
+                <LucideIcon Name="no-barcode" Size="16" />
+                <span>Không mã vạch</span>
+            </button>
+
+            <button type="button" class="btn btn-secondary" title="Tải lại danh mục" @onclick="RefreshCatalog">
+                <LucideIcon Name="refresh-cw" Size="15" />
+            </button>
+
+            @if (_showAutocomplete && _searchSuggestions.Count > 0)
+            {
+                <div class="autocomplete-box">
+                    @foreach (var s in _searchSuggestions)
+                    {
+                        var item = s;
+                        <div class="autocomplete-item" @onclick="() => SelectSuggestion(item)">
+                            <div>
+                                <span style="font-weight:700;color:var(--emerald);">[@item.MaHang]</span>
+                                <span style="font-weight:600;"> @item.TenHang</span>
+                                <span class="text-muted" style="font-size:11.5px;"> • Tồn: @item.SoLuongTon @item.TenDVT</span>
+                            </div>
+                            <strong class="money text-emerald">@item.GiaBan.ToString("#,##0") ₫</strong>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- Held Order Tabs (Max 6 concurrent orders) -->
+        <div class="order-tabs">
+            @for (int i = 0; i < _tabs.Count; i++)
+            {
+                int idx = i;
+                var tab = _tabs[i];
+                <div class="order-tab @(idx == _activeIdx ? "active" : "")" @onclick="() => SwitchTab(idx)">
+                    <span>@tab.Name @(tab.Cart.Count > 0 ? $"({tab.Cart.Count})" : "")</span>
+                    @if (_tabs.Count >= 2)
+                    {
+                        <span class="order-tab-close" @onclick:stopPropagation="true" @onclick="() => CloseTab(idx)">
+                            <LucideIcon Name="x" Size="12" />
+                        </span>
+                    }
+                </div>
+            }
+            @if (_tabs.Count < 6)
+            {
+                <button type="button" class="btn btn-xs btn-secondary" title="Thêm đơn treo mới" @onclick="AddTab">
+                    <LucideIcon Name="plus" Size="14" />
+                </button>
+            }
+        </div>
+
+        <!-- Cart Table -->
+        <div class="pos-cart-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th style="width:66px;">Mã</th>
+                        <th>Tên hàng hóa</th>
+                        <th class="text-center" style="width:122px;">ĐVT (Đổi)</th>
+                        <th class="text-right" style="width:94px;">Đơn giá</th>
+                        <th class="text-center" style="width:104px;">SL</th>
+                        <th class="text-right" style="width:106px;">Thành tiền</th>
+                        <th class="text-center" style="width:42px;">Xóa</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (CurrentTab.Cart.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7">
+                                <div class="empty-state" style="padding:22px 10px;">
+                                    <LucideIcon Name="shopping-cart" Size="26" />
+                                    <strong>Giỏ hàng trống</strong>
+                                    <span style="font-size:12px;">Quét mã vạch (F2) hoặc bấm vào thẻ sản phẩm bên dưới để thêm nhanh.</span>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @for (int r = 0; r < CurrentTab.Cart.Count; r++)
+                        {
+                            int rowIdx = r;
+                            var line = CurrentTab.Cart[r];
+                            <tr>
+                                <td style="font-weight:600;font-size:11.8px;">@line.MaHang</td>
+                                <td style="font-weight:600;">@line.TenHang</td>
+                                <td class="text-center">
+                                    @if (line.CoQuyDoi)
+                                    {
+                                        <button type="button"
+                                                class="unit-pill-btn @(line.DangChonDonViLon ? "large" : "")"
+                                                title="Bấm để đổi nhanh Lẻ ↔ @line.TenDonViLon"
+                                                @onclick="() => ToggleUnit(rowIdx)">
+                                            @line.TenDVTHienThi
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span>@line.TenDVTGoc</span>
+                                    }
+                                </td>
+                                <td class="text-right money">@line.DonGiaHienThi.ToString("#,##0") ₫</td>
+                                <td class="text-center">
+                                    <div style="display:inline-flex;align-items:center;gap:4px;">
+                                        <button type="button" class="btn btn-xs btn-secondary" style="width:24px;padding:0;" @onclick="() => ChangeQty(rowIdx, -1)"><LucideIcon Name="minus" Size="12" /></button>
+                                        <span class="num" style="min-width:24px;font-weight:700;">@line.SoLuongChon</span>
+                                        <button type="button" class="btn btn-xs btn-secondary" style="width:24px;padding:0;" @onclick="() => ChangeQty(rowIdx, 1)"><LucideIcon Name="plus" Size="12" /></button>
+                                    </div>
+                                </td>
+                                <td class="text-right money font-bold text-emerald">@line.ThanhTien.ToString("#,##0") ₫</td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-xs" style="color:var(--rose);background:var(--rose-soft);width:28px;padding:0;" @onclick="() => RemoveLine(rowIdx)">
+                                        <LucideIcon Name="trash-2" Size="13" />
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Compact 4x4 Product Grid (12-16 items per view) -->
+        <div class="pos-quick-section">
+            <div class="pos-quick-head">
+                <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;">
+                    <span style="font-size:10.5px;font-weight:700;color:var(--emerald);white-space:nowrap;margin-right:2px;">CHỌN NHANH</span>
+                    <button type="button" class="btn btn-xs @(_selectedLoaiId == 0 ? "btn-primary" : "btn-secondary")" style="height:23px;padding:0 7px;font-size:11px;" @onclick="() => SetCategory(0)">Tất cả</button>
+                    @foreach (var loai in _categories.Take(4))
+                    {
+                        int lid = loai.MaLoai;
+                        <button type="button" class="btn btn-xs @(_selectedLoaiId == lid ? "btn-primary" : "btn-secondary")" style="height:23px;padding:0 7px;font-size:11px;" @onclick="() => SetCategory(lid)">@loai.TenLoai</button>
+                    }
+                </div>
+                <button type="button" class="btn btn-xs btn-secondary" style="flex-shrink:0;" @onclick="() => _showQuickGrid = !_showQuickGrid">
+                    <LucideIcon Name="@(_showQuickGrid ? "chevron-down" : "chevron-up")" Size="13" />
+                    @(_showQuickGrid ? "Thu gọn" : "Mở rộng")
+                </button>
+            </div>
+
+            @if (_showQuickGrid)
+            {
+                var gridItems = FilteredQuickProducts.Take(16).ToList();
+                @if (gridItems.Count == 0)
+                {
+                    <div class="empty-state" style="padding:14px;">
+                        <span>@(_filterNoBarcode ? "Tất cả sản phẩm hiện đều đã có mã vạch." : "Không có sản phẩm phù hợp.")</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="pos-product-grid">
+                        @foreach (var hh in gridItems)
+                        {
+                            var prod = hh;
+                            bool low = prod.SoLuongTon <= prod.TonToiThieu;
+                            bool noBarcode = string.IsNullOrWhiteSpace(prod.MaVach);
+                            _conversions.TryGetValue(prod.MaHang, out UnitConversionDTO conv);
+                            string imgPath = GetProductImageUrl(prod);
+                            <button type="button"
+                                    class="prod-card spotlight-card @(low ? "low-stock" : "")"
+                                    title="@(noBarcode ? $"{prod.TenHang} (Không mã vạch)" : prod.TenHang)"
+                                    @onclick="() => AddToCart(prod)">
+                                <div class="prod-thumb">
+                                    <img src="@imgPath" alt="" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+                                    <span style="display:none;align-items:center;justify-content:center;color:var(--emerald);"><LucideIcon Name="package" Size="17" /></span>
+                                </div>
+                                <div class="prod-info">
+                                    <div class="prod-name">
+                                        <span style="overflow:hidden;text-overflow:ellipsis;">@prod.TenHang</span>
+                                        @if (noBarcode)
+                                        {
+                                            <LucideIcon Name="no-barcode" Size="12" Class="text-amber" />
+                                        }
+                                    </div>
+                                    <div class="prod-meta">
+                                        <span class="prod-price">@prod.GiaBan.ToString("#,##0")₫</span>
+                                        @if (conv != null && conv.HeSoQuyDoi > 1)
+                                        {
+                                            <span class="prod-conv">1T=@conv.HeSoQuyDoi</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="num @(low ? "text-amber font-bold" : "text-muted")" style="font-size:10px;">SL:@prod.SoLuongTon</span>
+                                        }
+                                    </div>
+                                </div>
+                            </button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </section>
+
+    <!-- RIGHT COLUMN: Payment Summary (Fits 100% on 1366x768, ZERO clipping!) -->
+    <aside class="bento-card pos-right">
+        <div style="font-size:12.5px;font-weight:800;color:var(--emerald);letter-spacing:0.03em;">THÔNG TIN THANH TOÁN</div>
+
+        <div>
+            <label class="field-label">Khách hàng (trống = Khách lẻ)</label>
+            <select class="select @(IsDebtBlocked ? "input-error" : "")"
+                    style="height:32px;"
+                    value="@CurrentTab.MaKH"
+                    @onchange="OnCustomerChanged">
+                <option value="0">(Khách lẻ)</option>
+                @foreach (var kh in _customers)
+                {
+                    <option value="@kh.MaKH">@kh.TenHienThi</option>
+                }
+            </select>
+            <div style="font-size:11px;margin-top:2px;min-height:15px;font-weight:@(IsDebtBlocked ? "700" : "500");color:@(IsDebtBlocked ? "var(--rose)" : "var(--text-muted)");">
+                @CustomerHintText
+            </div>
+        </div>
+
+        <div class="pos-summary-line">
+            <span>Tổng tiền hàng:</span>
+            <strong class="money" style="color:var(--text-primary);">@SubTotal.ToString("#,##0") ₫</strong>
+        </div>
+
+        <div class="pos-summary-line" style="gap:6px;">
+            <span>Chiết khấu:</span>
+            <div style="display:flex;align-items:center;gap:4px;">
+                <select class="select" style="width:58px;height:28px;font-size:11.5px;padding:0 4px;" value="@CurrentTab.DiscountType" @onchange="OnDiscountTypeChanged">
+                    <option value="VND">VNĐ</option>
+                    <option value="%">%</option>
+                </select>
+                <input type="number" min="0" class="input num" style="width:82px;height:28px;text-align:right;" value="@CurrentTab.DiscountVal" @oninput="OnDiscountValChanged" />
+                <span class="money text-muted" style="font-size:11.5px;min-width:62px;">@DiscountAmount.ToString("#,##0")₫</span>
+            </div>
+        </div>
+
+        <div class="pos-total-banner">
+            <div class="pos-total-label">TỔNG KHÁCH<br />PHẢI TRẢ</div>
+            <div id="pos-total-num" class="pos-total-val">@GrandTotal.ToString("#,##0") ₫</div>
+        </div>
+
+        <!-- 3-way Payment Method Switch (Sliding Pill) -->
+        <div class="pay-seg">
+            <div class="pay-seg-pill pos-@((int)CurrentTab.Method)"></div>
+            <button type="button" class="@(CurrentTab.Method == PayMethod.TienMat ? "active" : "")" @onclick="() => SetMethod(PayMethod.TienMat)">Tiền mặt</button>
+            <button type="button" class="@(CurrentTab.Method == PayMethod.ChuyenKhoan ? "active" : "")" @onclick="() => SetMethod(PayMethod.ChuyenKhoan)">Chuyển khoản</button>
+            <button type="button" class="@(CurrentTab.Method == PayMethod.GhiNo ? "active debt" : "")" @onclick="() => SetMethod(PayMethod.GhiNo)">Ghi nợ</button>
+        </div>
+
+        <div>
+            <label class="field-label">Khách đưa (VNĐ):</label>
+            <input type="number" min="0" class="input num" style="height:34px;font-size:15px;font-weight:800;text-align:right;" value="@CurrentTab.CashGiven" @oninput="OnCashGivenChanged" />
+        </div>
+
+        @if (CurrentTab.Method == PayMethod.TienMat)
+        {
+            <div class="cash-grid">
+                <button type="button" class="cash-btn" @onclick="() => SetCash(GrandTotal)">Đủ tiền</button>
+                <button type="button" class="cash-btn" @onclick="() => SetCash(20000)">20K</button>
+                <button type="button" class="cash-btn" @onclick="() => SetCash(50000)">50K</button>
+                <button type="button" class="cash-btn" @onclick="() => SetCash(100000)">100K</button>
+                <button type="button" class="cash-btn" @onclick="() => SetCash(200000)">200K</button>
+                <button type="button" class="cash-btn" @onclick="() => SetCash(500000)">500K</button>
+            </div>
+        }
+        else if (CurrentTab.Method == PayMethod.ChuyenKhoan)
+        {
+            <button type="button" class="btn btn-sky" style="height:30px;font-size:12px;" @onclick="OpenQrModal">
+                <LucideIcon Name="qr-code" Size="15" /> Hiện mã QR (VietQR động)
+            </button>
+        }
+        else
+        {
+            <div style="font-size:11.3px;color:var(--amber);font-style:italic;min-height:28px;display:flex;align-items:center;">
+                Nhập số tiền trả trước (nếu có), phần thiếu tự động ghi vào công nợ KH.
+            </div>
+        }
+
+        <div id="pos-change-text" class="num" style="font-size:13px;font-weight:700;color:@(DiffAmount >= 0 ? "var(--emerald)" : "var(--rose)");">
+            @(DiffAmount >= 0 ? $"Tiền thối lại: {DiffAmount:#,##0} ₫" : $"Còn ghi nợ khách: {Math.Abs(DiffAmount):#,##0} ₫")
+        </div>
+
+        <div style="display:grid;grid-template-columns:86px 1fr;gap:8px;align-items:center;">
+            <select class="select" style="height:30px;font-size:12px;" @bind="_paperSize">
+                <option value="K80">In K80</option>
+                <option value="K58">In K58</option>
+            </select>
+            <input type="text" class="input" style="height:30px;font-size:12px;" placeholder="Ghi chú đơn hàng..." @bind="CurrentTab.Note" />
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:auto;">
+            <button type="button"
+                    class="btn btn-primary btn-pay-beam @(CurrentTab.Cart.Count > 0 && !IsDebtBlocked ? "active" : "")"
+                    style="height:38px;font-size:13.2px;"
+                    disabled="@(IsDebtBlocked || _saving)"
+                    @onclick="() => SaveOrder(false)">
+                <LucideIcon Name="check-circle-2" Size="16" /> THANH TOÁN (F9)
+            </button>
+            <button type="button"
+                    class="btn btn-sky"
+                    style="height:36px;font-size:12.8px;"
+                    disabled="@(IsDebtBlocked || _saving)"
+                    @onclick="() => SaveOrder(true)">
+                <LucideIcon Name="printer" Size="16" /> THANH TOÁN &amp; IN (F10)
+            </button>
+            <button type="button"
+                    class="btn btn-secondary"
+                    style="height:32px;font-size:12.2px;"
+                    @onclick="ResetActiveTab">
+                Tạo đơn mới (ESC)
+            </button>
+        </div>
+    </aside>
+</div>
+
+<!-- VietQR Dynamic Modal -->
+@if (_showQrModal)
+{
+    <div class="modal-backdrop" @onclick="() => _showQrModal = false">
+        <div class="modal-panel" style="max-width:400px;text-align:center;" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <h3 class="card-title text-emerald">Quét mã VietQR chuyển khoản</h3>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _showQrModal = false"><LucideIcon Name="x" Size="14" /></button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_bankCode) && !string.IsNullOrWhiteSpace(_bankAcc) && !_qrLoadFailed)
+            {
+                string qrUrl = $"https://img.vietqr.io/image/{Uri.EscapeDataString(_bankCode)}-{Uri.EscapeDataString(_bankAcc)}-compact2.png?amount={decimal.ToInt64(GrandTotal)}&addInfo={Uri.EscapeDataString(_qrContent)}&accountName={Uri.EscapeDataString(_bankOwner)}";
+                <img src="@qrUrl" alt="VietQR" style="width:260px;max-width:100%;border-radius:12px;border:1px solid var(--border-subtle);background:#fff;padding:6px;" @onerror="() => _qrLoadFailed = true" />
+            }
+            else
+            {
+                <div style="padding:28px 16px;border-radius:12px;border:2px dashed var(--border-strong);background:var(--bg-elevated);margin-bottom:10px;">
+                    <LucideIcon Name="qr-code" Size="56" Class="text-emerald" />
+                    <div style="font-weight:700;margin-top:8px;">@(string.IsNullOrWhiteSpace(_bankAcc) ? "Chưa cấu hình Số tài khoản ngân hàng" : "Không tải được ảnh VietQR (Offline)")</div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Khách hàng có thể chuyển khoản theo thông tin bên dưới.</div>
+                </div>
+            }
+            <div style="text-align:left;padding:12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);margin-top:10px;font-size:12.5px;line-height:1.6;">
+                <div><strong>Ngân hàng:</strong> @(string.IsNullOrWhiteSpace(_bankCode) ? "—" : _bankCode)</div>
+                <div><strong>Số tài khoản:</strong> @(string.IsNullOrWhiteSpace(_bankAcc) ? "Vào Cấu hình để thiết lập" : _bankAcc)</div>
+                <div><strong>Chủ tài khoản:</strong> @(string.IsNullOrWhiteSpace(_bankOwner) ? "—" : _bankOwner)</div>
+                <div><strong>Số tiền:</strong> <span class="money text-emerald font-bold">@GrandTotal.ToString("#,##0") ₫</span></div>
+                <div><strong>Nội dung CK:</strong> @_qrContent</div>
+            </div>
+            <button type="button" class="btn btn-primary" style="width:100%;margin-top:12px;" @onclick="() => _showQrModal = false">Đóng</button>
+        </div>
+    </div>
+}
+
+<!-- Payment Success SVG Celebration Overlay (1.2s) -->
+@if (_celebrating)
+{
+    <div class="celebration-overlay">
+        <div class="celebration-card">
+            <svg class="check-svg" width="68" height="68" viewBox="0 0 52 52" fill="none">
+                <circle cx="26" cy="26" r="24" stroke="#10B981" stroke-width="3.2" />
+                <path d="M14 27l8 8 16-16" stroke="#10B981" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <div style="font-size:16px;font-weight:800;color:var(--emerald);margin-top:10px;">THANH TOÁN THÀNH CÔNG</div>
+            <div class="num" style="font-size:13.5px;font-weight:700;margin-top:4px;">HĐ: @_lastSoHD &nbsp;•&nbsp; @_lastPaidTotal.ToString("#,##0") ₫</div>
+        </div>
+    </div>
+}
+
+<ReceiptModal HoaDon="@_receiptToPrint" PaperSize="@_paperSize" OnClose="() => _receiptToPrint = null" />
+
+@code {
+    private enum PayMethod { TienMat = 0, ChuyenKhoan = 1, GhiNo = 2 }
+
+    private class OrderTabState
+    {
+        public string Name { get; set; }
+        public List<CartItemDTO> Cart { get; set; } = new();
+        public int MaKH { get; set; }
+        public string DiscountType { get; set; } = "VND";
+        public decimal DiscountVal { get; set; }
+        public PayMethod Method { get; set; } = PayMethod.TienMat;
+        public decimal CashGiven { get; set; }
+        public string Note { get; set; } = "";
+    }
+
+    private readonly List<OrderTabState> _tabs = new();
+    private int _activeIdx;
+    private int _tabSeq = 1;
+    private OrderTabState CurrentTab => _tabs[_activeIdx];
+
+    private List<HangHoa> _allProducts = new();
+    private List<HangHoa> _searchSuggestions = new();
+    private List<KhachHang> _customers = new();
+    private List<LoaiHang> _categories = new();
+    private Dictionary<string, UnitConversionDTO> _conversions = new(StringComparer.OrdinalIgnoreCase);
+
+    private string _searchText = "";
+    private bool _showAutocomplete;
+    private bool _filterNoBarcode;
+    private int _selectedLoaiId;
+    private bool _showQuickGrid = true;
+    private string _paperSize = "K80";
+    private bool _saving;
+
+    private string _bankCode = "";
+    private string _bankAcc = "";
+    private string _bankOwner = "";
+    private string _qrContent = "";
+    private bool _showQrModal;
+    private bool _qrLoadFailed;
+
+    private bool _celebrating;
+    private string _lastSoHD = "";
+    private decimal _lastPaidTotal;
+    private HoaDonChiTietViewDTO _receiptToPrint;
+
+    private DotNetObjectReference<BanHangPOS> _dotNetRef;
+
+    private decimal SubTotal => CurrentTab.Cart.Sum(x => { x.SyncPosUnit(); return x.ThanhTien; });
+    private decimal DiscountAmount
+    {
+        get
+        {
+            decimal ck = CurrentTab.DiscountType == "%"
+                ? Math.Round(SubTotal * Math.Min(100m, Math.Max(0m, CurrentTab.DiscountVal)) / 100m, 0)
+                : Math.Max(0m, CurrentTab.DiscountVal);
+            return Math.Min(SubTotal, ck);
+        }
+    }
+    private decimal GrandTotal => Math.Max(0m, SubTotal - DiscountAmount);
+    private decimal DiffAmount => CurrentTab.CashGiven - GrandTotal;
+    private bool IsDebtBlocked => CurrentTab.Method == PayMethod.GhiNo && CurrentTab.MaKH <= 0;
+
+    private string CustomerHintText
+    {
+        get
+        {
+            if (IsDebtBlocked) return "Bắt buộc chọn Khách hàng (Tên/SĐT) để ghi nợ!";
+            var kh = _customers.FirstOrDefault(x => x.MaKH == CurrentTab.MaKH);
+            if (kh != null) return $"Công nợ hiện tại: {kh.CongNo:#,##0} ₫";
+            return "Khách lẻ không được ghi nợ";
+        }
+    }
+
+    private IEnumerable<HangHoa> FilteredQuickProducts
+    {
+        get
+        {
+            IEnumerable<HangHoa> q = _allProducts;
+            if (_selectedLoaiId > 0) q = q.Where(x => x.MaLoai == _selectedLoaiId);
+            if (_filterNoBarcode) q = q.Where(x => string.IsNullOrWhiteSpace(x.MaVach));
+            return q;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Bán hàng tại quầy (POS)");
+        _tabs.Add(new OrderTabState { Name = "Đơn 1" });
+        RefreshCatalog();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _dotNetRef = DotNetObjectReference.Create(this);
+            try
+            {
+                await JS.InvokeVoidAsync("QLBH.registerPosShortcuts", _dotNetRef);
+                await JS.InvokeVoidAsync("QLBH.focusElement", "pos-barcode-input");
+            }
+            catch { }
+        }
+    }
+
+    [JSInvokable]
+    public async Task HandleShortcut(string key)
+    {
+        if (key == "F9" && !IsDebtBlocked && !_saving) await SaveOrder(false);
+        else if (key == "F10" && !IsDebtBlocked && !_saving) await SaveOrder(true);
+        else if (key == "ESC")
+        {
+            if (_showAutocomplete) { _showAutocomplete = false; StateHasChanged(); }
+            else { ResetActiveTab(); StateHasChanged(); }
+        }
+    }
+
+    private void RefreshCatalog()
+    {
+        try
+        {
+            _allProducts = HangHoaBus.LayDanhSach(true, "", null);
+            _customers = KhachHangBus.LayDanhSach(true, "");
+            _categories = DanhMucBus.LayTatCaLoaiHang(true, "");
+            _conversions = UnitBus.LayTatCa();
+
+            var cfg = HeThongBus.LayCauHinhInHoaDon();
+            _paperSize = cfg.GetValueOrDefault("KhoGiayMacDinh", "K80");
+            _bankCode = cfg.GetValueOrDefault("NganHangMa", "");
+            _bankAcc = cfg.GetValueOrDefault("SoTaiKhoan", "");
+            _bankOwner = cfg.GetValueOrDefault("ChuTaiKhoan", "");
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private void ToggleNoBarcodeFilter() => _filterNoBarcode = !_filterNoBarcode;
+    private void SetCategory(int id) => _selectedLoaiId = id;
+    private void ClearSearch() { _searchText = ""; _showAutocomplete = false; }
+
+    private void HandleSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            string kw = (_searchText ?? "").Trim();
+            if (string.IsNullOrEmpty(kw)) return;
+
+            var exact = HangHoaBus.TimTheoMaVachHoacMaHang(kw);
+            if (exact != null)
+            {
+                AddToCart(exact);
+                ClearSearch();
+                return;
+            }
+            var found = HangHoaBus.TimKiemNhanhPOS(kw, 12);
+            if (found.Count > 0)
+            {
+                AddToCart(found[0]);
+                ClearSearch();
+            }
+            else
+            {
+                Toasts.Warning($"Không tìm thấy sản phẩm khớp với '{kw}'.");
+            }
+        }
+        else
+        {
+            _ = Task.Delay(10).ContinueWith(_ => InvokeAsync(() =>
+            {
+                string kw = (_searchText ?? "").Trim();
+                if (string.IsNullOrEmpty(kw)) { _showAutocomplete = false; StateHasChanged(); return; }
+                _searchSuggestions = HangHoaBus.TimKiemNhanhPOS(kw, 10);
+                _showAutocomplete = _searchSuggestions.Count > 0;
+                StateHasChanged();
+            }));
+        }
+    }
+
+    private string GetProductImageUrl(HangHoa prod)
+    {
+        if (prod == null || string.IsNullOrWhiteSpace(prod.MaHang))
+            return "/assets/products/_cat_0.png";
+        string dir = System.IO.Path.Combine(Env.WebRootPath ?? "", "assets", "products");
+        if (System.IO.File.Exists(System.IO.Path.Combine(dir, prod.MaHang + ".png")))
+            return $"/assets/products/{prod.MaHang}.png";
+        if (System.IO.File.Exists(System.IO.Path.Combine(dir, prod.MaHang + ".jpg")))
+            return $"/assets/products/{prod.MaHang}.jpg";
+        int fallbackIdx = Math.Abs(prod.MaLoai) % 5;
+        return $"/assets/products/_cat_{fallbackIdx}.png";
+    }
+
+    private void SelectSuggestion(HangHoa hh)
+    {
+        AddToCart(hh);
+        ClearSearch();
+    }
+
+    private void AddTab()
+    {
+        if (_tabs.Count >= 6) { Toasts.Warning("Tối đa 6 đơn treo song song."); return; }
+        _tabSeq++;
+        _tabs.Add(new OrderTabState { Name = "Đơn " + _tabSeq });
+        _activeIdx = _tabs.Count - 1;
+    }
+
+    private void SwitchTab(int idx)
+    {
+        if (idx >= 0 && idx < _tabs.Count) _activeIdx = idx;
+    }
+
+    private void CloseTab(int idx)
+    {
+        if (_tabs.Count < 2) return;
+        _tabs.RemoveAt(idx);
+        if (_activeIdx >= _tabs.Count) _activeIdx = _tabs.Count - 1;
+    }
+
+    private async Task AddToCart(HangHoa hh)
+    {
+        if (hh.SoLuongTon <= 0)
+        {
+            Toasts.Warning($"Mặt hàng '{hh.TenHang}' đã hết tồn kho.");
+            return;
+        }
+
+        var existing = CurrentTab.Cart.FirstOrDefault(x => string.Equals(x.MaHang, hh.MaHang, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            int factor = (existing.CoQuyDoi && existing.DangChonDonViLon) ? existing.HeSoQuyDoi : 1;
+            if ((existing.SoLuongChon + 1) * factor > hh.SoLuongTon)
+            {
+                Toasts.Warning($"'{hh.TenHang}' chỉ còn tồn {hh.SoLuongTon} {existing.TenDVTGoc}.");
+                return;
+            }
+            existing.SoLuongChon += 1;
+            existing.SoLuongTon = hh.SoLuongTon;
+            existing.SyncPosUnit();
+        }
+        else
+        {
+            _conversions.TryGetValue(hh.MaHang, out UnitConversionDTO conv);
+            var item = new CartItemDTO
+            {
+                MaHang = hh.MaHang,
+                MaVach = hh.MaVach,
+                TenHang = hh.TenHang,
+                TenDVT = hh.TenDVT,
+                TenDVTGoc = hh.TenDVT,
+                DonGia = hh.GiaBan,
+                DonGiaGoc = hh.GiaBan,
+                GiaVon = hh.GiaNhap,
+                SoLuongTon = hh.SoLuongTon,
+                TenDonViLon = conv?.TenDonViLon ?? "",
+                HeSoQuyDoi = conv?.HeSoQuyDoi ?? 1,
+                DangChonDonViLon = false,
+                SoLuongChon = 1
+            };
+            item.SyncPosUnit();
+            CurrentTab.Cart.Add(item);
+        }
+
+        if (CurrentTab.Method != PayMethod.GhiNo) CurrentTab.CashGiven = GrandTotal;
+        await PlayBeepAndAnimate();
+    }
+
+    private async Task ToggleUnit(int rowIdx)
+    {
+        var item = CurrentTab.Cart[rowIdx];
+        if (!item.CoQuyDoi) return;
+
+        if (!item.DangChonDonViLon)
+        {
+            if (item.SoLuongTon < item.HeSoQuyDoi)
+            {
+                Toasts.Warning($"Tồn kho ({item.SoLuongTon} {item.TenDVTGoc}) không đủ 1 {item.TenDonViLon} ({item.HeSoQuyDoi} {item.TenDVTGoc}).");
+                return;
+            }
+            item.DangChonDonViLon = true;
+            if (item.SoLuongChon * item.HeSoQuyDoi > item.SoLuongTon) item.SoLuongChon = 1;
+        }
+        else
+        {
+            item.DangChonDonViLon = false;
+            if (item.SoLuongChon > item.SoLuongTon) item.SoLuongChon = Math.Max(1, item.SoLuongTon);
+        }
+        item.SyncPosUnit();
+        if (CurrentTab.Method != PayMethod.GhiNo) CurrentTab.CashGiven = GrandTotal;
+        await PlayBeepAndAnimate();
+    }
+
+    private void ChangeQty(int rowIdx, int delta)
+    {
+        var item = CurrentTab.Cart[rowIdx];
+        int next = item.SoLuongChon + delta;
+        if (next <= 0) { CurrentTab.Cart.RemoveAt(rowIdx); }
+        else
+        {
+            int factor = (item.CoQuyDoi && item.DangChonDonViLon) ? item.HeSoQuyDoi : 1;
+            if (next * factor > item.SoLuongTon)
+            {
+                Toasts.Warning($"Chỉ còn tồn {item.SoLuongTon} {item.TenDVTGoc}.");
+                return;
+            }
+            item.SoLuongChon = next;
+            item.SyncPosUnit();
+        }
+        if (CurrentTab.Method != PayMethod.GhiNo) CurrentTab.CashGiven = GrandTotal;
+        _ = AnimateTotal();
+    }
+
+    private void RemoveLine(int rowIdx)
+    {
+        CurrentTab.Cart.RemoveAt(rowIdx);
+        if (CurrentTab.Method != PayMethod.GhiNo) CurrentTab.CashGiven = GrandTotal;
+        _ = AnimateTotal();
+    }
+
+    private void OnCustomerChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int id)) CurrentTab.MaKH = id;
+    }
+
+    private void OnDiscountTypeChanged(ChangeEventArgs e)
+    {
+        CurrentTab.DiscountType = e.Value?.ToString() == "%" ? "%" : "VND";
+        if (CurrentTab.Method != PayMethod.GhiNo) CurrentTab.CashGiven = GrandTotal;
+        _ = AnimateTotal();
+    }
+
+    private void OnDiscountValChanged(ChangeEventArgs e)
+    {
+        if (decimal.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal v))
+            CurrentTab.DiscountVal = Math.Max(0m, v);
+        else CurrentTab.DiscountVal = 0m;
+        if (CurrentTab.Method != PayMethod.GhiNo) CurrentTab.CashGiven = GrandTotal;
+        _ = AnimateTotal();
+    }
+
+    private void OnCashGivenChanged(ChangeEventArgs e)
+    {
+        if (decimal.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal v))
+            CurrentTab.CashGiven = Math.Max(0m, v);
+        else CurrentTab.CashGiven = 0m;
+    }
+
+    private void SetMethod(PayMethod method)
+    {
+        CurrentTab.Method = method;
+        CurrentTab.CashGiven = method == PayMethod.GhiNo ? 0m : GrandTotal;
+    }
+
+    private void SetCash(decimal amount) => CurrentTab.CashGiven = amount;
+
+    private void OpenQrModal()
+    {
+        _qrLoadFailed = false;
+        _qrContent = $"{CurrentTab.Name} {DateTime.Now:ddMM HHmm}";
+        _showQrModal = true;
+    }
+
+    private async Task SaveOrder(bool printAfter)
+    {
+        if (CurrentTab.Cart.Count == 0) { Toasts.Warning("Giỏ hàng đang trống."); return; }
+        if (IsDebtBlocked) { Toasts.Warning("Bắt buộc chọn Khách hàng (Tên/SĐT) để ghi nợ!"); return; }
+
+        _saving = true;
+        try
+        {
+            foreach (var item in CurrentTab.Cart) item.SyncPosUnit();
+            int? maKH = CurrentTab.MaKH > 0 ? CurrentTab.MaKH : null;
+            string prefix = CurrentTab.Method switch
+            {
+                PayMethod.ChuyenKhoan => "[Chuyển khoản]",
+                PayMethod.GhiNo => "[Ghi nợ]",
+                _ => "[Tiền mặt]"
+            };
+            string fullNote = prefix + (string.IsNullOrWhiteSpace(CurrentTab.Note) ? "" : (" " + CurrentTab.Note.Trim()));
+            decimal paidTotal = GrandTotal;
+
+            string soHD = BanHangBus.TaoHoaDon(maKH, DiscountAmount, CurrentTab.CashGiven, fullNote, CurrentTab.Cart);
+            var detail = BanHangBus.LayChiTietHoaDon(soHD);
+
+            _lastSoHD = soHD;
+            _lastPaidTotal = paidTotal;
+            _celebrating = true;
+            try { await JS.InvokeVoidAsync("QLBH.playChime"); } catch { }
+            Toasts.Success($"Thanh toán thành công! Số hóa đơn: {soHD}");
+
+            if (printAfter && detail != null) _receiptToPrint = detail;
+
+            ResetActiveTab();
+            RefreshCatalog();
+            StateHasChanged();
+
+            _ = Task.Delay(1200).ContinueWith(_ => InvokeAsync(() =>
+            {
+                _celebrating = false;
+                StateHasChanged();
+            }));
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void ResetActiveTab()
+    {
+        CurrentTab.Cart.Clear();
+        CurrentTab.MaKH = 0;
+        CurrentTab.DiscountType = "VND";
+        CurrentTab.DiscountVal = 0m;
+        CurrentTab.Method = PayMethod.TienMat;
+        CurrentTab.CashGiven = 0m;
+        CurrentTab.Note = "";
+        _ = AnimateTotal();
+    }
+
+    private async Task PlayBeepAndAnimate()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("QLBH.playBeep");
+            await AnimateTotal();
+        }
+        catch { }
+    }
+
+    private async Task AnimateTotal()
+    {
+        try { await JS.InvokeVoidAsync("QLBH.animateNumber", "pos-total-num", GrandTotal, " ₫"); } catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("QLBH.unregisterPosShortcuts"); } catch { }
+        _dotNetRef?.Dispose();
+    }
+}

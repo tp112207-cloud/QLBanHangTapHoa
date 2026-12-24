@@ -1,0 +1,92 @@
+@page "/nhacungcap"
+@attribute [Authorize]
+@inject NhaCungCapBUS NccBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Nhà cung cấp — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="crud-split">
+    <section class="bento-card crud-pane">
+        <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;">
+            <input class="input" style="flex:1;" placeholder="Tìm tên hoặc SĐT nhà cung cấp..." @bind="_keyword" @bind:event="oninput" @bind:after="LoadList" />
+            <label style="font-size:12px;color:var(--text-secondary);white-space:nowrap;"><input type="checkbox" @bind="_showInactive" @bind:after="LoadList" /> Hiện ngừng HĐ</label>
+        </div>
+        <div class="table-wrap" style="flex:1;">
+            <table class="data-table">
+                <thead><tr><th>Mã</th><th>Tên nhà cung cấp</th><th class="text-center">SĐT</th><th>Địa chỉ</th><th class="text-right">Nợ phải trả</th><th class="text-center">TT</th></tr></thead>
+                <tbody>
+                    @foreach (var n in _items)
+                    {
+                        var row = n;
+                        <tr class="@(_form.MaNCC == row.MaNCC ? "selected" : "")" style="cursor:pointer;" @onclick="() => Select(row)">
+                            <td>@row.MaNCC</td>
+                            <td style="font-weight:600;">@row.TenNCC</td>
+                            <td class="text-center num">@row.SoDienThoai</td>
+                            <td>@row.DiaChi</td>
+                            <td class="text-right money @(row.CongNo > 0 ? "text-amber font-bold" : "")">@row.CongNo.ToString("#,##0") ₫</td>
+                            <td class="text-center"><span class="chip @(row.TrangThai ? "emerald" : "rose")">@(row.TrangThai ? "Bật" : "Tắt")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 class="card-title text-emerald">@(_form.MaNCC > 0 ? "Cập nhật NCC" : "Thêm nhà cung cấp")</h3>
+            <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _form = new NhaCungCap()">Làm mới</button>
+        </div>
+        <div class="crud-form-scroll">
+            <div><label class="field-label">Tên nhà cung cấp (*)</label><input class="input" @bind="_form.TenNCC" /></div>
+            <div><label class="field-label">Số điện thoại</label><input class="input" @bind="_form.SoDienThoai" /></div>
+            <div><label class="field-label">Địa chỉ</label><input class="input" @bind="_form.DiaChi" /></div>
+            <div><label class="field-label">Ghi chú</label><textarea rows="3" class="textarea" @bind="_form.GhiChu"></textarea></div>
+            <label style="font-size:12.5px;font-weight:600;"><input type="checkbox" @bind="_form.TrangThai" /> Đang hợp tác</label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+            @if (_form.MaNCC <= 0)
+            {
+                <button type="button" class="btn btn-primary" style="grid-column:span 2;" @onclick="Save">Thêm NCC</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary" @onclick="Save">Cập nhật</button>
+                @if (UserSession.IsChuCuaHang)
+                {
+                    <button type="button" class="btn btn-danger" @onclick="Delete">Ngừng HĐ</button>
+                }
+            }
+        </div>
+    </aside>
+</div>
+
+@code {
+    private List<NhaCungCap> _items = new();
+    private NhaCungCap _form = new();
+    private string _keyword = "";
+    private bool _showInactive;
+
+    protected override void OnInitialized() { UiState.SetPageTitle("Quản lý nhà cung cấp"); LoadList(); }
+    private void LoadList() { _items = NccBus.LayDanhSach(_showInactive ? null : true, _keyword); }
+    private void Select(NhaCungCap r) => _form = new NhaCungCap { MaNCC = r.MaNCC, TenNCC = r.TenNCC, SoDienThoai = r.SoDienThoai, DiaChi = r.DiaChi, GhiChu = r.GhiChu, CongNo = r.CongNo, TrangThai = r.TrangThai };
+
+    private void Save()
+    {
+        try
+        {
+            if (_form.MaNCC > 0) { NccBus.CapNhat(_form); Toasts.Success("Cập nhật nhà cung cấp thành công."); }
+            else { NccBus.Them(_form); Toasts.Success("Thêm nhà cung cấp thành công."); _form = new(); }
+            LoadList();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void Delete()
+    {
+        try { NccBus.XoaMem(_form.MaNCC); Toasts.Success("Đã ngừng hoạt động NCC."); _form = new(); LoadList(); }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}

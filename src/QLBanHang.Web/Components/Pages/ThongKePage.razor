@@ -1,0 +1,347 @@
+@page "/thongke"
+@attribute [Authorize(Roles = "ChuCuaHang")]
+@using System.Text
+@inject ThongKeBUS ThongKeBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Thống kê & Báo cáo — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="bento-card filter-bar">
+    <div class="filter-item" style="min-width:140px;">
+        <label class="field-label">Từ ngày</label>
+        <input type="date" class="input" @bind="_tuNgay" />
+    </div>
+    <div class="filter-item" style="min-width:140px;">
+        <label class="field-label">Đến ngày</label>
+        <input type="date" class="input" @bind="_denNgay" />
+    </div>
+    <div class="filter-item" style="min-width:125px;">
+        <label class="field-label">Nhóm theo</label>
+        <select class="select" @bind="_cheDoNhom">
+            <option value="Ngay">Theo Ngày</option>
+            <option value="Thang">Theo Tháng</option>
+            <option value="Nam">Theo Năm</option>
+        </select>
+    </div>
+    <div class="filter-item" style="min-width:95px;">
+        <label class="field-label">Top bán chạy</label>
+        <input type="number" class="input num" min="3" max="100" @bind="_topN" />
+    </div>
+    <button type="button" class="btn btn-primary" @onclick="LoadReport">
+        <LucideIcon Name="bar-chart-3" Size="15" /> Xem báo cáo
+    </button>
+    <button type="button" class="btn btn-secondary" @onclick="ExportCsv">
+        <LucideIcon Name="download" Size="15" /> Xuất CSV (Excel)
+    </button>
+    <button type="button" class="btn btn-outline-emerald" @onclick="PrintReport">
+        <LucideIcon Name="printer" Size="15" /> In báo cáo
+    </button>
+</div>
+
+<div class="kpi-grid">
+    <div class="bento-card spotlight-card kpi-card" style="cursor:default;min-height:96px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Tổng doanh thu</span>
+            <div class="icon-badge emerald"><LucideIcon Name="dollar-sign" Size="16" /></div>
+        </div>
+        <div class="kpi-val text-emerald">@_tongDoanhThu.ToString("#,##0") ₫</div>
+        <div style="font-size:11.5px;color:var(--text-muted);">@_tongSoHd hóa đơn hiệu lực</div>
+    </div>
+    <div class="bento-card spotlight-card kpi-card" style="cursor:default;min-height:96px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Tổng giá vốn</span>
+            <div class="icon-badge sky"><LucideIcon Name="package" Size="16" /></div>
+        </div>
+        <div class="kpi-val">@_tongTienVon.ToString("#,##0") ₫</div>
+        <div style="font-size:11.5px;color:var(--text-muted);">Chốt tại thời điểm bán</div>
+    </div>
+    <div class="bento-card spotlight-card kpi-card amber" style="cursor:default;min-height:96px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Tổng chiết khấu</span>
+            <div class="icon-badge amber"><LucideIcon Name="tags" Size="16" /></div>
+        </div>
+        <div class="kpi-val text-amber">@_tongChietKhau.ToString("#,##0") ₫</div>
+        <div style="font-size:11.5px;color:var(--text-muted);">Giảm giá cho khách</div>
+    </div>
+    <div class="bento-card spotlight-card kpi-card" style="cursor:default;min-height:96px;">
+        <div class="kpi-top">
+            <span class="kpi-label">Lợi nhuận gộp</span>
+            <div class="icon-badge emerald"><LucideIcon Name="bar-chart-3" Size="16" /></div>
+        </div>
+        <div class="kpi-val @(_tongLoiNhuan >= 0 ? "text-emerald" : "text-rose")">@_tongLoiNhuan.ToString("#,##0") ₫</div>
+        <div style="font-size:11.5px;color:var(--text-muted);">Tỷ suất: @_tySuat.ToString("0.0")%</div>
+    </div>
+</div>
+
+<div class="bento-card" style="padding:14px 16px;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 class="card-title">Biểu đồ Doanh thu &amp; Lợi nhuận gộp (@_tuNgay.ToString("dd/MM/yyyy") – @_denNgay.ToString("dd/MM/yyyy"))</h3>
+        <span class="chip emerald">Chart.js</span>
+    </div>
+    <div style="height:260px;position:relative;">
+        <canvas id="tk-main-chart"></canvas>
+    </div>
+</div>
+
+<div class="bento-card" style="padding:12px 14px;">
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm @(_tab == "rev" ? "btn-primary" : "btn-secondary")" @onclick='() => _tab = "rev"'>
+            Doanh thu &amp; Lợi nhuận (@_revRows.Count)
+        </button>
+        <button type="button" class="btn btn-sm @(_tab == "top" ? "btn-primary" : "btn-secondary")" @onclick='() => _tab = "top"'>
+            Top bán chạy (@_topRows.Count)
+        </button>
+        <button type="button" class="btn btn-sm @(_tab == "low" ? "btn-amber" : "btn-secondary")" @onclick='() => _tab = "low"'>
+            Hàng tồn thấp (@_lowRows.Count)
+        </button>
+    </div>
+
+    <div class="table-wrap" style="max-height:320px;">
+        @if (_tab == "rev")
+        {
+            @if (_revRows.Count == 0)
+            {
+                <div class="empty-state"><strong>Không có dữ liệu doanh thu trong khoảng ngày đã chọn</strong></div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Kỳ báo cáo</th>
+                            <th class="text-right">Số HĐ</th>
+                            <th class="text-right">Doanh thu</th>
+                            <th class="text-right">Tiền vốn</th>
+                            <th class="text-right">Chiết khấu</th>
+                            <th class="text-right">Lợi nhuận gộp</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _revRows)
+                        {
+                            <tr>
+                                <td class="num" style="font-weight:600;">@r.NhanThoiGian</td>
+                                <td class="text-right num">@r.SoHoaDon.ToString("#,##0")</td>
+                                <td class="text-right money font-bold">@r.DoanhThu.ToString("#,##0") ₫</td>
+                                <td class="text-right money">@r.TienVon.ToString("#,##0") ₫</td>
+                                <td class="text-right money text-amber">@r.ChietKhau.ToString("#,##0") ₫</td>
+                                <td class="text-right money font-bold @(r.LoiNhuanGop >= 0 ? "text-emerald" : "text-rose")">@r.LoiNhuanGop.ToString("#,##0") ₫</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        }
+        else if (_tab == "top")
+        {
+            @if (_topRows.Count == 0)
+            {
+                <div class="empty-state"><strong>Chưa có mặt hàng nào được bán trong kỳ</strong></div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th class="text-center">#</th>
+                            <th>Mã hàng</th>
+                            <th>Tên hàng hóa</th>
+                            <th class="text-center">ĐVT</th>
+                            <th class="text-right">SL bán</th>
+                            <th class="text-right">Doanh thu</th>
+                            <th class="text-right">Lợi nhuận gộp</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < _topRows.Count; i++)
+                        {
+                            var r = _topRows[i];
+                            <tr>
+                                <td class="text-center font-bold">@(i + 1)</td>
+                                <td class="num">@r.MaHang</td>
+                                <td style="font-weight:600;">@r.TenHang</td>
+                                <td class="text-center">@r.TenDVT</td>
+                                <td class="text-right num font-bold">@r.TongSoLuongBan.ToString("#,##0")</td>
+                                <td class="text-right money">@r.TongDoanhThu.ToString("#,##0") ₫</td>
+                                <td class="text-right money font-bold text-emerald">@r.TongLoiNhuan.ToString("#,##0") ₫</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        }
+        else
+        {
+            @if (_lowRows.Count == 0)
+            {
+                <div class="empty-state">
+                    <div class="icon-badge emerald"><LucideIcon Name="check-circle-2" Size="20" /></div>
+                    <strong>Kho hàng ổn định — Không có mặt hàng tồn thấp</strong>
+                </div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Mã hàng</th>
+                            <th>Tên hàng hóa</th>
+                            <th>Loại hàng</th>
+                            <th class="text-center">ĐVT</th>
+                            <th class="text-right">Tồn kho</th>
+                            <th class="text-right">Tối thiểu</th>
+                            <th class="text-right">Giá nhập</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var hh in _lowRows)
+                        {
+                            <tr class="row-low">
+                                <td class="num">@hh.MaHang</td>
+                                <td style="font-weight:600;">@hh.TenHang</td>
+                                <td>@hh.TenLoai</td>
+                                <td class="text-center">@hh.TenDVT</td>
+                                <td class="text-right num font-bold text-amber">@hh.SoLuongTon.ToString("#,##0")</td>
+                                <td class="text-right num">@hh.TonToiThieu.ToString("#,##0")</td>
+                                <td class="text-right money">@hh.GiaNhap.ToString("#,##0") ₫</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private DateTime _tuNgay = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _denNgay = DateTime.Today;
+    private string _cheDoNhom = "Ngay";
+    private int _topN = 10;
+    private string _tab = "rev";
+
+    private List<ThongKeDoanhThuDTO> _revRows = new();
+    private List<TopBanChayDTO> _topRows = new();
+    private List<HangHoa> _lowRows = new();
+
+    private decimal _tongDoanhThu;
+    private decimal _tongTienVon;
+    private decimal _tongChietKhau;
+    private decimal _tongLoiNhuan;
+    private int _tongSoHd;
+    private decimal _tySuat => _tongDoanhThu > 0 ? (_tongLoiNhuan / _tongDoanhThu) * 100m : 0m;
+    private bool _lastThemeDark;
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Thống kê & Báo cáo doanh thu");
+        UiState.OnChange += HandleUiChange;
+        _lastThemeDark = UiState.IsDarkMode;
+        LoadDataOnly();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await RenderMainChart();
+        }
+    }
+
+    private async void HandleUiChange()
+    {
+        if (_lastThemeDark != UiState.IsDarkMode)
+        {
+            _lastThemeDark = UiState.IsDarkMode;
+            await InvokeAsync(RenderMainChart);
+        }
+    }
+
+    private void LoadDataOnly()
+    {
+        try
+        {
+            _revRows = ThongKeBus.ThongKeDoanhThuLoiNhuan(_tuNgay, _denNgay, _cheDoNhom);
+            _topRows = ThongKeBus.LayTopHangBanChay(_tuNgay, _denNgay, _topN);
+            _lowRows = ThongKeBus.LayDanhSachHangTonThap();
+
+            _tongSoHd = _revRows.Sum(x => x.SoHoaDon);
+            _tongDoanhThu = _revRows.Sum(x => x.DoanhThu);
+            _tongTienVon = _revRows.Sum(x => x.TienVon);
+            _tongChietKhau = _revRows.Sum(x => x.ChietKhau);
+            _tongLoiNhuan = _revRows.Sum(x => x.LoiNhuanGop);
+        }
+        catch (Exception ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task LoadReport()
+    {
+        LoadDataOnly();
+        StateHasChanged();
+        await RenderMainChart();
+    }
+
+    private async Task RenderMainChart()
+    {
+        try
+        {
+            var labels = _revRows.Select(x => x.NhanThoiGian).ToArray();
+            var rev = _revRows.Select(x => (double)x.DoanhThu).ToArray();
+            var profit = _revRows.Select(x => (double)x.LoiNhuanGop).ToArray();
+            await JS.InvokeVoidAsync("QLBH.renderChart", "tk-main-chart", "bar", labels, rev, "Doanh thu", profit, "Lợi nhuận gộp", UiState.IsDarkMode);
+        }
+        catch { }
+    }
+
+    private async Task ExportCsv()
+    {
+        var sb = new StringBuilder();
+        string fileName;
+        if (_tab == "rev")
+        {
+            fileName = $"BaoCao_DoanhThu_{_tuNgay:yyyyMMdd}_{_denNgay:yyyyMMdd}.csv";
+            sb.AppendLine("Ky bao cao,So hoa don,Doanh thu,Tien von,Chiet khau,Loi nhuan gop");
+            foreach (var r in _revRows)
+                sb.AppendLine($"{Csv(r.NhanThoiGian)},{r.SoHoaDon},{r.DoanhThu:0},{r.TienVon:0},{r.ChietKhau:0},{r.LoiNhuanGop:0}");
+        }
+        else if (_tab == "top")
+        {
+            fileName = $"TopBanChay_{_tuNgay:yyyyMMdd}_{_denNgay:yyyyMMdd}.csv";
+            sb.AppendLine("Hang,Ma hang,Ten hang,DVT,SL ban,Doanh thu,Loi nhuan gop");
+            for (int i = 0; i < _topRows.Count; i++)
+            {
+                var r = _topRows[i];
+                sb.AppendLine($"{i + 1},{Csv(r.MaHang)},{Csv(r.TenHang)},{Csv(r.TenDVT)},{r.TongSoLuongBan},{r.TongDoanhThu:0},{r.TongLoiNhuan:0}");
+            }
+        }
+        else
+        {
+            fileName = $"HangTonThap_{DateTime.Today:yyyyMMdd}.csv";
+            sb.AppendLine("Ma hang,Ten hang,Loai hang,DVT,Ton kho,Ton toi thieu,Gia nhap");
+            foreach (var hh in _lowRows)
+                sb.AppendLine($"{Csv(hh.MaHang)},{Csv(hh.TenHang)},{Csv(hh.TenLoai)},{Csv(hh.TenDVT)},{hh.SoLuongTon},{hh.TonToiThieu},{hh.GiaNhap:0}");
+        }
+
+        await JS.InvokeVoidAsync("QLBH.downloadCsv", fileName, sb.ToString());
+        Toasts.Success($"Đã xuất tệp {fileName}.");
+    }
+
+    private async Task PrintReport()
+    {
+        try { await JS.InvokeVoidAsync("window.print"); } catch { }
+    }
+
+    private static string Csv(string val)
+    {
+        string s = (val ?? string.Empty).Replace("\"", "\"\"");
+        return $"\"{s}\"";
+    }
+
+    public void Dispose() => UiState.OnChange -= HandleUiChange;
+}

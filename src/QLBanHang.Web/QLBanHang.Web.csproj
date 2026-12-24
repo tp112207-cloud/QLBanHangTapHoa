@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>QLBanHang.Web</RootNamespace>
+    <AssemblyName>QLBanHang.Web</AssemblyName>
+    <UserSecretsId>qlbanhang-taphoa-thanhtruc-net8</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\QLBanHang.Shared.DTO\QLBanHang.Shared.DTO.csproj" />
+    <ProjectReference Include="..\QLBanHang.Backend.BUS\QLBanHang.Backend.BUS.csproj" />
+  </ItemGroup>
+
+</Project>

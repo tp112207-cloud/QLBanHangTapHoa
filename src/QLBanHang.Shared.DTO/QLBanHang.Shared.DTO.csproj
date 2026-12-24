@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>QLBanHang.Shared.DTO</RootNamespace>
+    <AssemblyName>QLBanHang.Shared.DTO</AssemblyName>
+  </PropertyGroup>
+
+</Project>

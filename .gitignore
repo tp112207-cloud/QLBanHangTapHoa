@@ -1,0 +1,48 @@
+## Ignore Visual Studio temporary files, build results, and user files.
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+
+# Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# NuGet / Packages
+*.nupkg
+*.snupkg
+packages/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Backup files
+*.bak
+database/backups/*.bak
+!database/backups/.gitkeep
+
+# AI skill & local design system workspace folders
+.agents/
+design-system/
+
+# Local secrets & environment files
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.local.json
+.env
+*.env
+
+# OS / Editor
+Thumbs.db
+.DS_Store
+*.tmp

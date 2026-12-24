@@ -1,0 +1,203 @@
+@page "/nhaphang"
+@attribute [Authorize]
+@inject NhapHangBUS NhapHangBus
+@inject NhaCungCapBUS NccBus
+@inject HangHoaBUS HangHoaBus
+@inject DanhMucBUS DanhMucBus
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Nhập hàng kho — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="crud-split" style="grid-template-columns:minmax(0, 1.8fr) 330px;">
+    <section class="bento-card crud-pane">
+        <div style="display:flex;gap:8px;margin-bottom:10px;position:relative;">
+            <input class="input" style="flex:1;" placeholder="Tìm mã / mã vạch / tên hàng để thêm vào phiếu nhập..." @bind="_search" @bind:event="oninput" @onkeyup="SearchProducts" />
+            <button type="button" class="btn btn-outline-emerald" @onclick="OpenQuickAddProduct"><LucideIcon Name="plus" Size="15" /> Thêm nhanh hàng</button>
+            @if (_suggestions.Count > 0 && !string.IsNullOrWhiteSpace(_search))
+            {
+                <div class="autocomplete-box">
+                    @foreach (var s in _suggestions)
+                    {
+                        var hh = s;
+                        <div class="autocomplete-item" @onclick="() => AddLine(hh)">
+                            <span><strong>[@hh.MaHang]</strong> @hh.TenHang (Tồn: @hh.SoLuongTon @hh.TenDVT)</span>
+                            <span class="money text-emerald">Giá nhập: @hh.GiaNhap.ToString("#,##0") ₫</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="table-wrap" style="flex:1;">
+            <table class="data-table">
+                <thead><tr><th>Mã</th><th>Tên hàng hóa</th><th class="text-center">ĐVT</th><th class="text-center" style="width:92px;">SL nhập</th><th class="text-right" style="width:120px;">Giá nhập</th><th class="text-center">CN giá mới</th><th class="text-right">Thành tiền</th><th class="text-center">Xóa</th></tr></thead>
+                <tbody>
+                    @if (_lines.Count == 0)
+                    {
+                        <tr><td colspan="8"><div class="empty-state"><strong>Phiếu nhập trống</strong><span>Tìm sản phẩm ở thanh trên để thêm vào phiếu nhập.</span></div></td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in _lines)
+                        {
+                            var line = item;
+                            <tr>
+                                <td style="font-weight:700;">@line.MaHang</td>
+                                <td style="font-weight:600;">@line.TenHang</td>
+                                <td class="text-center">@line.TenDVT</td>
+                                <td><input type="number" min="1" class="input num" style="height:28px;text-align:center;" @bind="line.SoLuong" /></td>
+                                <td><input type="number" min="0" class="input num" style="height:28px;text-align:right;" @bind="line.DonGia" /></td>
+                                <td class="text-center"><input type="checkbox" @bind="line.CapNhatGiaNhapMoi" /></td>
+                                <td class="text-right money font-bold">@line.ThanhTien.ToString("#,##0") ₫</td>
+                                <td class="text-center"><button type="button" class="btn btn-xs btn-danger" @onclick="() => _lines.Remove(line)"><LucideIcon Name="trash-2" Size="12" /></button></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane" style="gap:10px;">
+        <h3 class="card-title text-emerald">THÔNG TIN PHIẾU NHẬP</h3>
+        <div>
+            <label class="field-label">Nhà cung cấp (*)</label>
+            <select class="select" @bind="_maNCC">
+                @foreach (var n in _nccList) { <option value="@n.MaNCC">@n.TenNCC</option> }
+            </select>
+            @if (SelectedNcc != null)
+            {
+                <div style="font-size:11.5px;color:var(--amber);margin-top:4px;">Nợ hiện tại với NCC: <strong>@SelectedNcc.CongNo.ToString("#,##0") ₫</strong></div>
+            }
+        </div>
+        <div class="pos-total-banner">
+            <span class="pos-total-label">TỔNG TIỀN<br />PHIẾU NHẬP</span>
+            <span class="pos-total-val">@TongTien.ToString("#,##0") ₫</span>
+        </div>
+        <div>
+            <label class="field-label">Số tiền trả ngay cho NCC (VNĐ)</label>
+            <div style="display:flex;gap:6px;">
+                <input type="number" min="0" class="input num" style="flex:1;text-align:right;font-weight:700;" @bind="_daTra" />
+                <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _daTra = TongTien">Trả đủ</button>
+            </div>
+            <div style="font-size:12px;margin-top:5px;color:@(ConNo > 0 ? "var(--rose)" : "var(--emerald)");font-weight:700;">
+                @(ConNo > 0 ? $"Còn nợ NCC: {ConNo:#,##0} ₫" : "Đã thanh toán đủ")
+            </div>
+        </div>
+        <div>
+            <label class="field-label">Ghi chú</label>
+            <textarea rows="3" class="textarea" @bind="_ghiChu"></textarea>
+        </div>
+        <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px;">
+            <button type="button" class="btn btn-primary" style="height:40px;" @onclick="SaveImport"><LucideIcon Name="check-circle-2" Size="16" /> LƯU PHIẾU NHẬP</button>
+            <button type="button" class="btn btn-secondary" @onclick="Reset">Làm mới phiếu</button>
+        </div>
+    </aside>
+</div>
+
+@if (_showQuickModal)
+{
+    <div class="modal-backdrop" @onclick="() => _showQuickModal = false">
+        <div class="modal-panel" style="max-width:460px;" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <h3 class="card-title text-emerald">Thêm nhanh hàng hóa mới</h3>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _showQuickModal = false"><LucideIcon Name="x" Size="14" /></button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <div class="form-grid-2">
+                    <div><label class="field-label">Mã hàng (*)</label><input class="input" @bind="_quickHh.MaHang" /></div>
+                    <div><label class="field-label">Mã vạch</label><input class="input" @bind="_quickHh.MaVach" /></div>
+                </div>
+                <div><label class="field-label">Tên hàng (*)</label><input class="input" @bind="_quickHh.TenHang" /></div>
+                <div class="form-grid-2">
+                    <div><label class="field-label">Loại</label><select class="select" @bind="_quickHh.MaLoai">@foreach (var l in _loaiList) { <option value="@l.MaLoai">@l.TenLoai</option> }</select></div>
+                    <div><label class="field-label">ĐVT</label><select class="select" @bind="_quickHh.MaDVT">@foreach (var d in _dvtList) { <option value="@d.MaDVT">@d.TenDVT</option> }</select></div>
+                </div>
+                <div class="form-grid-2">
+                    <div><label class="field-label">Giá nhập</label><input type="number" class="input num" @bind="_quickHh.GiaNhap" /></div>
+                    <div><label class="field-label">Giá bán</label><input type="number" class="input num" @bind="_quickHh.GiaBan" /></div>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                <button type="button" class="btn btn-secondary" @onclick="() => _showQuickModal = false">Hủy</button>
+                <button type="button" class="btn btn-primary" @onclick="SaveQuickProduct">Lưu &amp; thêm vào phiếu</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<NhaCungCap> _nccList = new();
+    private List<LoaiHang> _loaiList = new();
+    private List<DonViTinh> _dvtList = new();
+    private List<HangHoa> _suggestions = new();
+    private List<CartItemDTO> _lines = new();
+    private int _maNCC;
+    private decimal _daTra;
+    private string _ghiChu = "";
+    private string _search = "";
+    private bool _showQuickModal;
+    private HangHoa _quickHh = new();
+
+    private NhaCungCap SelectedNcc => _nccList.FirstOrDefault(x => x.MaNCC == _maNCC);
+    private decimal TongTien => _lines.Sum(x => x.SoLuong * x.DonGia);
+    private decimal ConNo => Math.Max(0m, TongTien - _daTra);
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Nhập hàng kho từ Nhà cung cấp");
+        _nccList = NccBus.LayDanhSach(true, "");
+        _loaiList = DanhMucBus.LayTatCaLoaiHang(true, "");
+        _dvtList = DanhMucBus.LayTatCaDonViTinh(true, "");
+        _maNCC = _nccList.FirstOrDefault()?.MaNCC ?? 0;
+    }
+
+    private void SearchProducts()
+    {
+        if (string.IsNullOrWhiteSpace(_search)) { _suggestions.Clear(); return; }
+        _suggestions = HangHoaBus.TimKiemNhanhPOS(_search.Trim(), 10);
+    }
+
+    private void AddLine(HangHoa hh)
+    {
+        var ex = _lines.FirstOrDefault(x => string.Equals(x.MaHang, hh.MaHang, StringComparison.OrdinalIgnoreCase));
+        if (ex != null) ex.SoLuong += 1;
+        else _lines.Add(new CartItemDTO { MaHang = hh.MaHang, TenHang = hh.TenHang, TenDVT = hh.TenDVT, SoLuong = 1, DonGia = hh.GiaNhap, CapNhatGiaNhapMoi = true });
+        _daTra = TongTien;
+        _search = "";
+        _suggestions.Clear();
+    }
+
+    private void OpenQuickAddProduct()
+    {
+        _quickHh = new HangHoa { MaLoai = _loaiList.FirstOrDefault()?.MaLoai ?? 0, MaDVT = _dvtList.FirstOrDefault()?.MaDVT ?? 0, SoLuongTon = 0, TonToiThieu = 5, TrangThai = true };
+        _showQuickModal = true;
+    }
+
+    private void SaveQuickProduct()
+    {
+        try
+        {
+            HangHoaBus.Them(_quickHh);
+            AddLine(HangHoaBus.LayTheoMaHang(_quickHh.MaHang));
+            _showQuickModal = false;
+            Toasts.Success("Đã thêm hàng hóa mới và đưa vào phiếu nhập.");
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void SaveImport()
+    {
+        try
+        {
+            string maPN = NhapHangBus.TaoPhieuNhap(_maNCC, _daTra, _ghiChu, _lines);
+            Toasts.Success($"Lưu phiếu nhập thành công! Mã phiếu: {maPN}");
+            _nccList = NccBus.LayDanhSach(true, "");
+            Reset();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void Reset() { _lines.Clear(); _daTra = 0m; _ghiChu = ""; _search = ""; _suggestions.Clear(); }
+}

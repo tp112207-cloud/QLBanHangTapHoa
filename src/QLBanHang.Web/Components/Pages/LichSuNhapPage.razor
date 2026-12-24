@@ -1,0 +1,108 @@
+@page "/lichsunhap"
+@attribute [Authorize]
+@inject NhapHangBUS NhapHangBus
+@inject NhaCungCapBUS NccBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Lịch sử nhập — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="bento-card filter-bar">
+    <div class="filter-item"><label class="field-label">Từ ngày</label><input type="date" class="input" @bind="_tuNgay" /></div>
+    <div class="filter-item"><label class="field-label">Đến ngày</label><input type="date" class="input" @bind="_denNgay" /></div>
+    <div class="filter-item" style="min-width:190px;">
+        <label class="field-label">Nhà cung cấp</label>
+        <select class="select" @bind="_maNCC">
+            <option value="0">-- Tất cả NCC --</option>
+            @foreach (var n in _nccList) { <option value="@n.MaNCC">@n.TenNCC</option> }
+        </select>
+    </div>
+    <div class="filter-item">
+        <label class="field-label">Trạng thái</label>
+        <select class="select" @bind="_trangThai"><option value="Tất cả">Tất cả</option><option value="Hiệu lực">Hiệu lực</option><option value="Đã hủy">Đã hủy</option></select>
+    </div>
+    <div class="filter-item" style="flex:1;"><label class="field-label">Từ khóa</label><input class="input" placeholder="PN2026..." @bind="_keyword" /></div>
+    <button type="button" class="btn btn-primary" @onclick="LoadList"><LucideIcon Name="search" Size="15" /> Lọc</button>
+</div>
+
+<div class="bento-card" style="padding:14px;">
+    <div class="table-wrap" style="max-height:calc(100vh - 220px);">
+        <table class="data-table">
+            <thead><tr><th>Mã PN</th><th class="text-center">Ngày nhập</th><th>Nhà cung cấp</th><th>Người lập</th><th class="text-right">Tổng tiền</th><th class="text-right">Đã trả</th><th class="text-right">Còn nợ</th><th class="text-center">TT</th><th class="text-right">Thao tác</th></tr></thead>
+            <tbody>
+                @if (_items.Count == 0)
+                {
+                    <tr><td colspan="9"><div class="empty-state"><strong>Chưa có phiếu nhập phù hợp</strong></div></td></tr>
+                }
+                else
+                {
+                    @foreach (var pn in _items)
+                    {
+                        bool huy = pn.TrangThai == "Đã hủy";
+                        <tr class="@(huy ? "row-overdue" : "")">
+                            <td style="font-weight:700;">@pn.MaPN</td>
+                            <td class="text-center num">@pn.NgayNhap.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>@pn.TenNCC</td>
+                            <td>@pn.TenNguoiLap</td>
+                            <td class="text-right money font-bold">@pn.TongTien.ToString("#,##0") ₫</td>
+                            <td class="text-right money text-emerald">@pn.SoTienDaTra.ToString("#,##0") ₫</td>
+                            <td class="text-right money @(pn.ConNo > 0 ? "text-amber font-bold" : "")">@pn.ConNo.ToString("#,##0") ₫</td>
+                            <td class="text-center"><span class="chip @(huy ? "rose" : "emerald")">@pn.TrangThai</span></td>
+                            <td class="text-right" style="white-space:nowrap;">
+                                <button type="button" class="btn btn-xs btn-secondary" @onclick="() => ViewDetail(pn.MaPN)">Chi tiết</button>
+                                @if (UserSession.IsChuCuaHang && !huy)
+                                {
+                                    <button type="button" class="btn btn-xs btn-danger" @onclick="() => Cancel(pn.MaPN)">Hủy</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (_detail != null)
+{
+    <div class="modal-backdrop" @onclick="() => _detail = null">
+        <div class="modal-panel" style="max-width:600px;" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <h3 class="card-title">Chi tiết phiếu nhập @_detail.Header.MaPN</h3>
+                <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _detail = null"><LucideIcon Name="x" Size="14" /></button>
+            </div>
+            <table class="data-table">
+                <thead><tr><th>Mã</th><th>Tên hàng</th><th class="text-center">ĐVT</th><th class="text-right">SL</th><th class="text-right">Giá nhập</th><th class="text-right">Thành tiền</th></tr></thead>
+                <tbody>
+                    @foreach (var ct in _detail.Items)
+                    {
+                        <tr><td>@ct.MaHang</td><td>@ct.TenHang</td><td class="text-center">@ct.TenDVT</td><td class="text-right num">@ct.SoLuong</td><td class="text-right money">@ct.GiaNhap.ToString("#,##0") ₫</td><td class="text-right money font-bold">@ct.ThanhTien.ToString("#,##0") ₫</td></tr>
+                    }
+                </tbody>
+            </table>
+            <div style="text-align:right;margin-top:12px;"><button type="button" class="btn btn-secondary" @onclick="() => _detail = null">Đóng</button></div>
+        </div>
+    </div>
+}
+
+@code {
+    private DateTime _tuNgay = DateTime.Today.AddDays(-30);
+    private DateTime _denNgay = DateTime.Today;
+    private int _maNCC;
+    private string _trangThai = "Tất cả";
+    private string _keyword = "";
+    private List<NhaCungCap> _nccList = new();
+    private List<PhieuNhapSummaryDTO> _items = new();
+    private PhieuNhapChiTietViewDTO _detail;
+
+    protected override void OnInitialized() { UiState.SetPageTitle("Lịch sử nhập hàng"); _nccList = NccBus.LayDanhSach(null, ""); LoadList(); }
+    private void LoadList() { _items = NhapHangBus.LayDanhSachPhieuNhap(_tuNgay, _denNgay, _maNCC > 0 ? _maNCC : null, null, _trangThai == "Tất cả" ? null : _trangThai, _keyword); }
+    private void ViewDetail(string maPN) { _detail = NhapHangBus.LayChiTietPhieuNhap(maPN); }
+
+    private void Cancel(string maPN)
+    {
+        try { NhapHangBus.HuyPhieuNhap(maPN); Toasts.Success($"Đã hủy phiếu nhập {maPN}."); LoadList(); }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}

@@ -1,0 +1,266 @@
+@page "/hanghoa"
+@attribute [Authorize]
+@inject HangHoaBUS HangHoaBus
+@inject DanhMucBUS DanhMucBus
+@inject UnitConversionBUS UnitBus
+@inject IWebHostEnvironment Env
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Quản lý hàng hóa — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="crud-split">
+    <section class="bento-card crud-pane">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;">
+            <input type="text" class="input" style="flex:1;min-width:160px;" placeholder="Tìm mã, mã vạch, tên hàng..." @bind="_keyword" @bind:event="oninput" @bind:after="LoadList" />
+            <select class="select" style="width:180px;" @bind="_filterLoai" @bind:after="LoadList">
+                <option value="0">-- Tất cả loại --</option>
+                @foreach (var l in _loaiList) { <option value="@l.MaLoai">@l.TenLoai</option> }
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);white-space:nowrap;">
+                <input type="checkbox" @bind="_showInactive" @bind:after="LoadList" /> Hiện ngừng KD
+            </label>
+        </div>
+        <div class="table-wrap" style="flex:1;">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Mã</th>
+                        <th>Mã vạch</th>
+                        <th>Tên hàng hóa</th>
+                        <th>Loại</th>
+                        <th class="text-center">ĐVT</th>
+                        <th class="text-right">Giá nhập</th>
+                        <th class="text-right">Giá bán</th>
+                        <th class="text-right">Tồn</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var hh in _items)
+                    {
+                        var row = hh;
+                        bool sel = string.Equals(_form.MaHang, row.MaHang, StringComparison.OrdinalIgnoreCase) && _isEditing;
+                        bool low = row.TrangThai && row.SoLuongTon <= row.TonToiThieu;
+                        <tr class="@(sel ? "selected" : (!row.TrangThai ? "row-overdue" : (low ? "row-low" : "")))" style="cursor:pointer;" @onclick="() => SelectRow(row)">
+                            <td style="font-weight:700;">@row.MaHang</td>
+                            <td class="num text-muted">@(row.MaVach ?? "—")</td>
+                            <td style="font-weight:600;">@row.TenHang</td>
+                            <td>@row.TenLoai</td>
+                            <td class="text-center">@row.TenDVT</td>
+                            <td class="text-right money">@row.GiaNhap.ToString("#,##0")</td>
+                            <td class="text-right money text-emerald font-bold">@row.GiaBan.ToString("#,##0")</td>
+                            <td class="text-right num @(low ? "text-amber font-bold" : "")">@row.SoLuongTon</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <h3 class="card-title text-emerald">@(_isEditing ? $"Sửa hàng: {_form.MaHang}" : "Thêm hàng hóa mới")</h3>
+            <button type="button" class="btn btn-xs btn-secondary" @onclick="ClearForm">Làm mới</button>
+        </div>
+        <div class="crud-form-scroll">
+            <div style="display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                <div style="width:68px;height:68px;border-radius:10px;overflow:hidden;border:1px solid var(--border-strong);display:flex;align-items:center;justify-content:center;background:var(--bg-card);flex-shrink:0;">
+                    <img src="@PreviewImgUrl" alt="" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+                    <span style="display:none;color:var(--emerald);"><LucideIcon Name="package" Size="26" /></span>
+                </div>
+                <div style="flex:1;min-width:0;">
+                    <div style="font-size:12px;font-weight:700;">Ảnh sản phẩm</div>
+                    <div style="font-size:11px;color:var(--text-muted);margin:2px 0 6px;">Lưu tại assets/products/@((_form.MaHang ?? "MaHang").Trim().ToUpper()).png</div>
+                    <InputFile OnChange="HandleImageUpload" accept=".png,.jpg,.jpeg" class="btn btn-xs btn-secondary" style="padding:3px 6px;width:100%;" />
+                </div>
+            </div>
+
+            <div class="form-grid-2">
+                <div><label class="field-label">Mã hàng (*)</label><input class="input" @bind="_form.MaHang" readonly="@_isEditing" /></div>
+                <div><label class="field-label">Mã vạch</label><input class="input" @bind="_form.MaVach" /></div>
+            </div>
+            <div><label class="field-label">Tên hàng hóa (*)</label><input class="input" @bind="_form.TenHang" /></div>
+            <div class="form-grid-2">
+                <div>
+                    <label class="field-label">Loại hàng (*)</label>
+                    <select class="select" @bind="_form.MaLoai">
+                        @foreach (var l in _loaiList) { <option value="@l.MaLoai">@l.TenLoai</option> }
+                    </select>
+                </div>
+                <div>
+                    <label class="field-label">Đơn vị tính gốc (*)</label>
+                    <select class="select" @bind="_form.MaDVT">
+                        @foreach (var d in _dvtList) { <option value="@d.MaDVT">@d.TenDVT</option> }
+                    </select>
+                </div>
+            </div>
+            <div class="form-grid-2">
+                <div><label class="field-label">Giá nhập (VNĐ)</label><input type="number" min="0" class="input num" @bind="_form.GiaNhap" /></div>
+                <div><label class="field-label">Giá bán (VNĐ)</label><input type="number" min="0" class="input num" @bind="_form.GiaBan" /></div>
+            </div>
+            <div class="form-grid-2">
+                <div><label class="field-label">Số lượng tồn</label><input type="number" min="0" class="input num" @bind="_form.SoLuongTon" /></div>
+                <div><label class="field-label">Tồn tối thiểu</label><input type="number" min="0" class="input num" @bind="_form.TonToiThieu" /></div>
+            </div>
+            <div class="form-grid-2" style="padding:8px;border-radius:9px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                <div><label class="field-label">Đơn vị lớn (VD: Thùng)</label><input class="input" placeholder="Thùng" @bind="_tenDonViLon" /></div>
+                <div><label class="field-label">Hệ số quy đổi (0=tắt)</label><input type="number" min="0" class="input num" @bind="_heSoQuyDoi" /></div>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px;">
+                <input type="checkbox" @bind="_form.TrangThai" /> Đang kinh doanh
+            </label>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+            @if (!_isEditing)
+            {
+                <button type="button" class="btn btn-primary" style="grid-column:span 2;" @onclick="SaveNew"><LucideIcon Name="plus" Size="15" /> Thêm hàng hóa</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary" @onclick="SaveUpdate">Cập nhật</button>
+                @if (UserSession.IsChuCuaHang)
+                {
+                    <button type="button" class="btn btn-danger" @onclick="SoftDelete">Ngừng KD</button>
+                }
+            }
+        </div>
+    </aside>
+</div>
+
+@code {
+    private List<HangHoa> _items = new();
+    private List<LoaiHang> _loaiList = new();
+    private List<DonViTinh> _dvtList = new();
+    private string _keyword = "";
+    private int _filterLoai;
+    private bool _showInactive;
+    private HangHoa _form = new();
+    private bool _isEditing;
+    private string _tenDonViLon = "";
+    private int _heSoQuyDoi;
+    private int _imgVer = 1;
+
+    private string PreviewImgUrl
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_form.MaHang)) return "/assets/products/_cat_0.png";
+            string code = _form.MaHang.Trim().ToUpper();
+            string dir = System.IO.Path.Combine(Env.WebRootPath ?? "", "assets", "products");
+            if (System.IO.File.Exists(System.IO.Path.Combine(dir, code + ".png")))
+                return $"/assets/products/{code}.png?v={_imgVer}";
+            if (System.IO.File.Exists(System.IO.Path.Combine(dir, code + ".jpg")))
+                return $"/assets/products/{code}.jpg?v={_imgVer}";
+            return $"/assets/products/_cat_{Math.Abs(_form.MaLoai) % 5}.png";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Quản lý danh mục hàng hóa");
+        _loaiList = DanhMucBus.LayTatCaLoaiHang(true, "");
+        _dvtList = DanhMucBus.LayTatCaDonViTinh(true, "");
+        ClearForm();
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            _items = HangHoaBus.LayDanhSach(_showInactive ? null : true, _keyword, _filterLoai > 0 ? _filterLoai : null);
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void SelectRow(HangHoa row)
+    {
+        _form = new HangHoa
+        {
+            MaHang = row.MaHang, MaVach = row.MaVach, TenHang = row.TenHang,
+            MaLoai = row.MaLoai, MaDVT = row.MaDVT, GiaNhap = row.GiaNhap,
+            GiaBan = row.GiaBan, SoLuongTon = row.SoLuongTon, TonToiThieu = row.TonToiThieu,
+            TrangThai = row.TrangThai
+        };
+        _isEditing = true;
+        var conv = UnitBus.LayTheoMaHang(row.MaHang);
+        _tenDonViLon = conv?.TenDonViLon ?? "";
+        _heSoQuyDoi = conv?.HeSoQuyDoi ?? 0;
+        _imgVer++;
+    }
+
+    private void ClearForm()
+    {
+        _form = new HangHoa
+        {
+            MaLoai = _loaiList.FirstOrDefault()?.MaLoai ?? 0,
+            MaDVT = _dvtList.FirstOrDefault()?.MaDVT ?? 0,
+            TonToiThieu = 5,
+            TrangThai = true
+        };
+        _tenDonViLon = "";
+        _heSoQuyDoi = 0;
+        _isEditing = false;
+    }
+
+    private async Task HandleImageUpload(InputFileChangeEventArgs e)
+    {
+        string ma = (_form.MaHang ?? "").Trim().ToUpper();
+        if (string.IsNullOrEmpty(ma))
+        {
+            Toasts.Warning("Vui lòng nhập hoặc chọn Mã hàng trước khi tải ảnh.");
+            return;
+        }
+        try
+        {
+            var file = e.File;
+            string folder = Path.Combine(Env.WebRootPath, "assets", "products");
+            Directory.CreateDirectory(folder);
+            string dest = Path.Combine(folder, ma + ".png");
+            await using var fs = new FileStream(dest, FileMode.Create);
+            await file.OpenReadStream(5 * 1024 * 1024).CopyToAsync(fs);
+            _imgVer++;
+            Toasts.Success($"Đã lưu ảnh sản phẩm cho mã {ma}.");
+        }
+        catch (Exception ex) { Toasts.Error("Lỗi tải ảnh: " + ex.Message); }
+    }
+
+    private void SaveNew()
+    {
+        try
+        {
+            HangHoaBus.Them(_form);
+            UnitBus.LuuQuyDoi(_form.MaHang, _tenDonViLon, _heSoQuyDoi);
+            Toasts.Success("Thêm hàng hóa thành công.");
+            LoadList();
+            ClearForm();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void SaveUpdate()
+    {
+        try
+        {
+            HangHoaBus.CapNhat(_form);
+            UnitBus.LuuQuyDoi(_form.MaHang, _tenDonViLon, _heSoQuyDoi);
+            Toasts.Success("Cập nhật hàng hóa thành công.");
+            LoadList();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void SoftDelete()
+    {
+        try
+        {
+            HangHoaBus.XoaMem(_form.MaHang);
+            Toasts.Success("Đã chuyển mặt hàng sang trạng thái ngừng kinh doanh.");
+            LoadList();
+            ClearForm();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}

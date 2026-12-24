@@ -1,0 +1,131 @@
+@page "/danhmuc"
+@attribute [Authorize]
+@inject DanhMucBUS DanhMucBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Loại hàng &amp; ĐVT — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="bento-bottom-grid" style="grid-template-columns:1.2fr 1fr;">
+    <!-- Loại hàng -->
+    <section class="bento-card" style="padding:14px;">
+        <h3 class="card-title text-emerald" style="margin-bottom:10px;">Loại hàng hóa</h3>
+        <div class="form-grid-2" style="margin-bottom:8px;">
+            <div><label class="field-label">Tên loại (*)</label><input class="input" @bind="_loaiForm.TenLoai" /></div>
+            <div><label class="field-label">Mô tả</label><input class="input" @bind="_loaiForm.MoTa" /></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+            <label style="font-size:12px;"><input type="checkbox" @bind="_loaiForm.TrangThai" /> Hoạt động</label>
+            <div style="margin-left:auto;display:flex;gap:6px;">
+                <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _loaiForm = new LoaiHang()">Mới</button>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="SaveLoai">@(_loaiForm.MaLoai > 0 ? "Cập nhật" : "Thêm")</button>
+                @if (_loaiForm.MaLoai > 0 && UserSession.IsChuCuaHang)
+                {
+                    <button type="button" class="btn btn-sm btn-danger" @onclick="DeleteLoai">Xóa</button>
+                }
+            </div>
+        </div>
+        <table class="data-table">
+            <thead><tr><th>Mã</th><th>Tên loại</th><th>Mô tả</th><th class="text-center">TT</th></tr></thead>
+            <tbody>
+                @foreach (var l in _loaiList)
+                {
+                    var row = l;
+                    <tr class="@(_loaiForm.MaLoai == row.MaLoai ? "selected" : "")" style="cursor:pointer;" @onclick="() => _loaiForm = new LoaiHang { MaLoai = row.MaLoai, TenLoai = row.TenLoai, MoTa = row.MoTa, TrangThai = row.TrangThai }">
+                        <td>@row.MaLoai</td><td style="font-weight:600;">@row.TenLoai</td><td>@row.MoTa</td>
+                        <td class="text-center"><span class="chip @(row.TrangThai ? "emerald" : "rose")">@(row.TrangThai ? "Bật" : "Tắt")</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <!-- Đơn vị tính -->
+    <section class="bento-card" style="padding:14px;">
+        <h3 class="card-title text-emerald" style="margin-bottom:10px;">Đơn vị tính (ĐVT)</h3>
+        <div style="margin-bottom:8px;">
+            <label class="field-label">Tên đơn vị tính (*)</label>
+            <input class="input" @bind="_dvtForm.TenDVT" />
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+            <label style="font-size:12px;"><input type="checkbox" @bind="_dvtForm.TrangThai" /> Hoạt động</label>
+            <div style="margin-left:auto;display:flex;gap:6px;">
+                <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _dvtForm = new DonViTinh()">Mới</button>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="SaveDvt">@(_dvtForm.MaDVT > 0 ? "Cập nhật" : "Thêm")</button>
+                @if (_dvtForm.MaDVT > 0 && UserSession.IsChuCuaHang)
+                {
+                    <button type="button" class="btn btn-sm btn-danger" @onclick="DeleteDvt">Xóa</button>
+                }
+            </div>
+        </div>
+        <table class="data-table">
+            <thead><tr><th>Mã</th><th>Tên ĐVT</th><th class="text-center">TT</th></tr></thead>
+            <tbody>
+                @foreach (var d in _dvtList)
+                {
+                    var row = d;
+                    <tr class="@(_dvtForm.MaDVT == row.MaDVT ? "selected" : "")" style="cursor:pointer;" @onclick="() => _dvtForm = new DonViTinh { MaDVT = row.MaDVT, TenDVT = row.TenDVT, TrangThai = row.TrangThai }">
+                        <td>@row.MaDVT</td><td style="font-weight:600;">@row.TenDVT</td>
+                        <td class="text-center"><span class="chip @(row.TrangThai ? "emerald" : "rose")">@(row.TrangThai ? "Bật" : "Tắt")</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+</div>
+
+@code {
+    private List<LoaiHang> _loaiList = new();
+    private List<DonViTinh> _dvtList = new();
+    private LoaiHang _loaiForm = new();
+    private DonViTinh _dvtForm = new();
+
+    protected override void OnInitialized()
+    {
+        UiState.SetPageTitle("Quản lý Loại hàng & Đơn vị tính");
+        LoadAll();
+    }
+
+    private void LoadAll()
+    {
+        _loaiList = DanhMucBus.LayTatCaLoaiHang(null, "");
+        _dvtList = DanhMucBus.LayTatCaDonViTinh(null, "");
+    }
+
+    private void SaveLoai()
+    {
+        try
+        {
+            if (_loaiForm.MaLoai > 0) DanhMucBus.CapNhatLoaiHang(_loaiForm);
+            else DanhMucBus.ThemLoaiHang(_loaiForm);
+            Toasts.Success("Đã lưu loại hàng thành công.");
+            _loaiForm = new(); LoadAll();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void DeleteLoai()
+    {
+        try { DanhMucBus.XoaMemLoaiHang(_loaiForm.MaLoai); Toasts.Success("Đã ngừng sử dụng loại hàng."); _loaiForm = new(); LoadAll(); }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void SaveDvt()
+    {
+        try
+        {
+            if (_dvtForm.MaDVT > 0) DanhMucBus.CapNhatDonViTinh(_dvtForm);
+            else DanhMucBus.ThemDonViTinh(_dvtForm);
+            Toasts.Success("Đã lưu đơn vị tính thành công.");
+            _dvtForm = new(); LoadAll();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void DeleteDvt()
+    {
+        try { DanhMucBus.XoaMemDonViTinh(_dvtForm.MaDVT); Toasts.Success("Đã ngừng sử dụng ĐVT."); _dvtForm = new(); LoadAll(); }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}

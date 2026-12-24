@@ -1,0 +1,92 @@
+@page "/khachhang"
+@attribute [Authorize]
+@inject KhachHangBUS KhachHangBus
+@inject IUserSession UserSession
+@inject UiPreferenceState UiState
+@inject ToastService Toasts
+
+<PageTitle>Khách hàng — Tạp Hóa Thanh Trúc</PageTitle>
+
+<div class="crud-split">
+    <section class="bento-card crud-pane">
+        <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;">
+            <input class="input" style="flex:1;" placeholder="Tìm tên hoặc SĐT khách hàng..." @bind="_keyword" @bind:event="oninput" @bind:after="LoadList" />
+            <label style="font-size:12px;color:var(--text-secondary);white-space:nowrap;"><input type="checkbox" @bind="_showInactive" @bind:after="LoadList" /> Hiện ngừng HĐ</label>
+        </div>
+        <div class="table-wrap" style="flex:1;">
+            <table class="data-table">
+                <thead><tr><th>Mã</th><th>Họ tên</th><th class="text-center">SĐT</th><th>Địa chỉ</th><th class="text-right">Công nợ</th><th class="text-center">TT</th></tr></thead>
+                <tbody>
+                    @foreach (var kh in _items)
+                    {
+                        var row = kh;
+                        <tr class="@(_form.MaKH == row.MaKH ? "selected" : "")" style="cursor:pointer;" @onclick="() => Select(row)">
+                            <td>@row.MaKH</td>
+                            <td style="font-weight:600;">@row.HoTen</td>
+                            <td class="text-center num">@(row.SoDienThoai ?? "—")</td>
+                            <td>@row.DiaChi</td>
+                            <td class="text-right money @(row.CongNo > 0 ? "text-rose font-bold" : "")">@row.CongNo.ToString("#,##0") ₫</td>
+                            <td class="text-center"><span class="chip @(row.TrangThai ? "emerald" : "rose")">@(row.TrangThai ? "Bật" : "Tắt")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="bento-card crud-pane">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 class="card-title text-emerald">@(_form.MaKH > 0 ? "Cập nhật khách hàng" : "Thêm khách hàng mới")</h3>
+            <button type="button" class="btn btn-xs btn-secondary" @onclick="() => _form = new KhachHang()">Làm mới</button>
+        </div>
+        <div class="crud-form-scroll">
+            <div><label class="field-label">Họ tên (*)</label><input class="input" @bind="_form.HoTen" /></div>
+            <div><label class="field-label">Số điện thoại</label><input class="input" @bind="_form.SoDienThoai" /></div>
+            <div><label class="field-label">Địa chỉ</label><input class="input" @bind="_form.DiaChi" /></div>
+            <div><label class="field-label">Ghi chú</label><textarea rows="3" class="textarea" @bind="_form.GhiChu"></textarea></div>
+            <label style="font-size:12.5px;font-weight:600;"><input type="checkbox" @bind="_form.TrangThai" /> Đang giao dịch</label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+            @if (_form.MaKH <= 0)
+            {
+                <button type="button" class="btn btn-primary" style="grid-column:span 2;" @onclick="Save">Thêm khách hàng</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary" @onclick="Save">Cập nhật</button>
+                @if (UserSession.IsChuCuaHang)
+                {
+                    <button type="button" class="btn btn-danger" @onclick="Delete">Ngừng HĐ</button>
+                }
+            }
+        </div>
+    </aside>
+</div>
+
+@code {
+    private List<KhachHang> _items = new();
+    private KhachHang _form = new();
+    private string _keyword = "";
+    private bool _showInactive;
+
+    protected override void OnInitialized() { UiState.SetPageTitle("Quản lý khách hàng"); LoadList(); }
+    private void LoadList() { _items = KhachHangBus.LayDanhSach(_showInactive ? null : true, _keyword); }
+    private void Select(KhachHang r) => _form = new KhachHang { MaKH = r.MaKH, HoTen = r.HoTen, SoDienThoai = r.SoDienThoai, DiaChi = r.DiaChi, GhiChu = r.GhiChu, CongNo = r.CongNo, TrangThai = r.TrangThai };
+
+    private void Save()
+    {
+        try
+        {
+            if (_form.MaKH > 0) { KhachHangBus.CapNhat(_form); Toasts.Success("Cập nhật khách hàng thành công."); }
+            else { KhachHangBus.Them(_form); Toasts.Success("Thêm khách hàng thành công."); _form = new(); }
+            LoadList();
+        }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+
+    private void Delete()
+    {
+        try { KhachHangBus.XoaMem(_form.MaKH); Toasts.Success("Đã ngừng hoạt động khách hàng."); _form = new(); LoadList(); }
+        catch (Exception ex) { Toasts.Error(ex.Message); }
+    }
+}
